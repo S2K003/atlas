@@ -51,8 +51,9 @@ public sealed class ScenarioRunner(ActiveSimulation activeSimulation, ILogger<Sc
             : throw new InvalidOperationException($"Dependency references unknown entity '{name}'.");
 
     // Small registry-by-switch — once entity types outgrow a handful,
-    // this becomes a Dictionary<string, Func<...>> registry instead.
-    // Not needed yet at three entity types (CLAUDE.md rule 3).
+    // this becomes a Dictionary<string, Func<...>> registry instead. Six
+    // types (Stage 11 added TrafficSignal/CommsHub/PaymentGateway to the
+    // original three) is still within "a handful" (CLAUDE.md rule 3).
     private static ISimulatedEntity CreateEntity(EntityInitialCondition condition, IDeterministicRandom random, DateTimeOffset now) => condition.EntityType switch
     {
         PowerPlant.EntityType => new PowerPlant(
@@ -68,6 +69,9 @@ public sealed class ScenarioRunner(ActiveSimulation activeSimulation, ILogger<Sc
             condition.Parameters.GetValueOrDefault("CapacityMegaWatts", 500),
             now),
         Hospital.EntityType => new Hospital(random.NextGuid(), condition.Name, condition.Location, now),
+        TrafficSignal.EntityType => new TrafficSignal(random.NextGuid(), condition.Name, condition.Location, now),
+        CommsHub.EntityType => new CommsHub(random.NextGuid(), condition.Name, condition.Location, now),
+        PaymentGateway.EntityType => new PaymentGateway(random.NextGuid(), condition.Name, condition.Location, now),
         _ => throw new NotSupportedException($"No entity factory registered for entity type '{condition.EntityType}'."),
     };
 }

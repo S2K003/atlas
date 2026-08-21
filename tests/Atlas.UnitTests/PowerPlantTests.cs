@@ -80,14 +80,23 @@ public class PowerPlantTests
     }
 
     [Fact]
-    public void CompleteRecovery_without_BeginRecovery_throws()
+    public void CompleteRecovery_without_BeginRecovery_is_a_no_op()
     {
+        // Stage 11: CompleteRecovery guards against exactly the invalid
+        // Critical -> Healthy transition (skipping Recovering) this test
+        // used to expect a thrown InvalidEntityStateTransitionException
+        // for — now a no-op instead of a crash, since an IFailable entity
+        // can be reached by more than one independent trigger (a
+        // scenario's schedule, a what-if intervention, a real cascade)
+        // and "already not recovering" must not be fatal. See
+        // PowerPlant.CompleteRecovery's doc comment.
         var plant = CreatePlant();
         var random = new DeterministicRandom(seed: 1);
         plant.Fail(random, Now);
 
-        // Critical -> Healthy directly (skipping Recovering) is exactly the
-        // invalid-transition case EntityStateTransitions exists to reject.
-        Assert.Throws<InvalidEntityStateTransitionException>(() => plant.CompleteRecovery(random, Now));
+        var events = plant.CompleteRecovery(random, Now);
+
+        Assert.Empty(events);
+        Assert.Equal(EntityState.Critical, plant.Status); // unchanged — still failed, not silently healed
     }
 }

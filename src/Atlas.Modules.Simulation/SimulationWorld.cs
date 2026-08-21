@@ -254,12 +254,12 @@ public sealed class SimulationWorld
         var target = _entities.FirstOrDefault(entity => entity.Name == scheduledEvent.TargetEntityName)
             ?? throw new InvalidOperationException($"Scheduled event targets unknown entity '{scheduledEvent.TargetEntityName}'.");
 
-        // Single schedulable entity type for now — once a second entity
-        // type supports scheduled actions, extract a shared capability
-        // interface (e.g. IFailable) instead of pattern-matching. Not
-        // needed yet (CLAUDE.md rule 3) — PowerGrid/Hospital only ever
-        // react to cascades (ICascadeReactive), never to schedules directly.
-        if (target is not PowerPlant plant)
+        // Stage 11: any IFailable entity, not just PowerPlant — CommsHub,
+        // TrafficSignal, and PaymentGateway all support direct scenario-
+        // scripted failure now too. PowerGrid/Hospital still only ever
+        // react to cascades (ICascadeReactive), never to a schedule
+        // directly — that's a deliberate scoping, not an oversight.
+        if (target is not IFailable failable)
         {
             throw new NotSupportedException($"Entity '{target.Name}' ({target.Type}) does not support scheduled actions yet.");
         }
@@ -267,13 +267,13 @@ public sealed class SimulationWorld
         switch (scheduledEvent.Action)
         {
             case ScheduledEventAction.Fail:
-                events.AddRange(plant.Fail(Random, now));
+                events.AddRange(failable.Fail(Random, now));
                 break;
             case ScheduledEventAction.BeginRecovery:
-                events.AddRange(plant.BeginRecovery(Random, now));
+                events.AddRange(failable.BeginRecovery(Random, now));
                 break;
             case ScheduledEventAction.CompleteRecovery:
-                events.AddRange(plant.CompleteRecovery(Random, now));
+                events.AddRange(failable.CompleteRecovery(Random, now));
                 break;
             default:
                 throw new NotSupportedException($"Unknown scheduled event action '{scheduledEvent.Action}'.");

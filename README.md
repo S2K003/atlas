@@ -13,26 +13,30 @@ simulation and local/test infra only.
 
 ## Status
 
-Stages 0–10 done: repository setup, a basic API + EF Core/Postgres, the
+Stages 0–11 done: repository setup, a basic API + EF Core/Postgres, the
 simulation engine, a live SignalR dashboard, the scenario system, failure
-propagation (a dependency graph, cascading failures across the full
-PowerPlant → PowerGrid → Hospital vertical slice, deterministic incident
-detection), observability (real .NET Aspire orchestration, OpenTelemetry
-traces/metrics across the API/simulation engine/SignalR, a live incident
-timeline dashboard page), incident replay (a durable event log and a
-`/replay` dashboard page that reconstructs and scrubs through any past
-run's full history), what-if simulations (cloning the live world into
-independent branches, applying a hypothetical intervention to one, and
-comparing outcomes side by side in `/what-if`), a resilience lab —
-a real RabbitMQ-backed message with retry, circuit breaker, bulkhead,
-backpressure, idempotency, fallback, and dead-letter-queue handling
-demonstrated against controllable, injectable failure in `/resilience`
-— and an AI Incident Commander (Stage 10, ADR-012) — a fully **local**
-Ollama model with typed tools (inspect entities, read the dependency
-graph, run what-ifs, check incident history), structured output, and a
-human approval gate before any intervention it proposes can ever take
-effect, in `/ai` (Stages 4 and 5 are backend-only by explicit choice —
-see `docs/CHANGELOG.md`'s Stage 4 entry for why). See
+propagation (a dependency graph, cascading failures, deterministic
+incident detection), observability (real .NET Aspire orchestration,
+OpenTelemetry traces/metrics across the API/simulation engine/SignalR, a
+live incident timeline dashboard page), incident replay (a durable event
+log and a `/replay` dashboard page that reconstructs and scrubs through
+any past run's full history), what-if simulations (cloning the live
+world into independent branches, applying a hypothetical intervention to
+one, and comparing outcomes side by side in `/what-if`), a resilience
+lab — a real RabbitMQ-backed message with retry, circuit breaker,
+bulkhead, backpressure, idempotency, fallback, and dead-letter-queue
+handling demonstrated against controllable, injectable failure in
+`/resilience` — an AI Incident Commander (Stage 10, ADR-012) — a fully
+**local** Ollama model with typed tools (inspect entities, read the
+dependency graph, run what-ifs, check incident history), structured
+output, and a human approval gate before any intervention it proposes
+can ever take effect, in `/ai` — and expanded city content (Stage 11):
+NOVA now has six entity types (PowerPlant, PowerGrid, Hospital,
+TrafficSignal, CommsHub, PaymentGateway) across Energy, Transport,
+Communications, Healthcare, and Commerce, with a real multi-hop,
+multi-dependency city graph and 7 of 10 built-in scenarios fully modeled
+(Stages 4 and 5 are backend-only by explicit choice — see
+`docs/CHANGELOG.md`'s Stage 4 entry for why). See
 [`ROADMAP.md`](ROADMAP.md) for the stage-by-stage plan and
 [`docs/CHANGELOG.md`](docs/CHANGELOG.md) for what's landed so far.
 
@@ -188,9 +192,9 @@ curl -X POST http://localhost:5004/api/scenarios -H "Content-Type: application/j
 ```
 
 `src/Atlas.Modules.Scenarios/BuiltInScenarios.cs` lists the 10 built-ins
-and is honest about which are fully modeled (four, using the vertical
-slice's three entity types) versus awaiting later-stage entity types
-(six).
+and is honest about which are fully modeled (seven, across NOVA's six
+entity types as of Stage 11) versus still awaiting entity types no stage
+has built yet (three: Flood, Hospital Surge, Supply Chain Disruption).
 
 ### Incidents (Stage 5 detection, Stage 6 live view)
 
@@ -205,11 +209,15 @@ Run "Power Grid Failure" (above) and wait — an entity has to sit in a
 Warning/Critical/Offline state for 3 consecutive ticks before an
 incident fires (`Atlas.Modules.Incidents.IncidentDetector`), so expect
 the first incident roughly 30-35 seconds after starting the scenario
-(30s until the scheduled failure, then a few ticks for detection). With
-all three entities in the chain, you'll see three incidents land about
-a second apart — PowerPlant, then PowerGrid, then Hospital — matching
-the one-hop-per-tick cascade. Incidents are still in-memory (reset on
-restart) — durable history is Stage 7's job.
+(30s until the scheduled failure, then a few ticks for detection). Since
+Stage 11 the whole six-entity city is wired into this scenario, so
+you'll see several incidents land roughly a tick apart as the cascade
+spreads outward from PowerPlant — PowerGrid next, then CommsHub/
+TrafficSignal/Hospital together (all three depend on PowerGrid directly),
+then Hospital's second dependency and PaymentGateway one hop further out.
+Try "Network Outage" instead to see a failure mode that *doesn't* touch
+PowerPlant/PowerGrid/TrafficSignal at all. Incidents are still in-memory
+(reset on restart) — durable history is Stage 7's job.
 
 ### Replay (Stage 7)
 

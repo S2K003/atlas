@@ -13,7 +13,7 @@ public sealed class PowerGrid : SimulatedEntity, ICascadeReactive
 {
     public const string EntityType = "PowerGrid";
 
-    private bool _hasPower = true;
+    private UpstreamDependencyTracker _dependencies = UpstreamDependencyTracker.Empty;
 
     public PowerGrid(Guid id, string name, GeoLocation? location, double capacityMegaWatts, DateTimeOffset now)
         : base(id, EntityType, name, location, new CriticalityScore(0.9), now)
@@ -41,39 +41,33 @@ public sealed class PowerGrid : SimulatedEntity, ICascadeReactive
     /// </summary>
     public IReadOnlyList<IDomainEvent> ReactToUpstreamChange(Guid upstreamEntityId, EntityState upstreamNewState, IDeterministicRandom random, DateTimeOffset now)
     {
-        if (upstreamNewState is EntityState.Critical or EntityState.Offline)
+        _dependencies = _dependencies.Record(upstreamEntityId, upstreamNewState, out var satisfactionChanged);
+        if (!satisfactionChanged)
         {
-            if (!_hasPower)
-            {
-                return []; // already reacted, nothing new to report
-            }
+            return [];
+        }
 
-            _hasPower = false;
+        if (!_dependencies.IsSatisfied)
+        {
             var previousState = Status;
             TransitionTo(EntityState.Critical, now);
             SetHealth(0.0, now);
             return [StateChangedEvent(random, previousState, EntityState.Critical, now)];
         }
 
-        if (upstreamNewState == EntityState.Healthy && !_hasPower)
-        {
-            // Both transitions genuinely happen (EntityStateTransitions
-            // requires passing through Recovering) — reported as two
-            // events, even though both land in this one reaction, so
-            // Recovering is an observable moment here too, not skipped.
-            _hasPower = true;
-            var previousState = Status;
-            TransitionTo(EntityState.Recovering, now);
-            var recoveringEvent = StateChangedEvent(random, previousState, EntityState.Recovering, now);
+        // Both transitions genuinely happen (EntityStateTransitions
+        // requires passing through Recovering) — reported as two events,
+        // even though both land in this one reaction, so Recovering is
+        // an observable moment here too, not skipped.
+        var recoveringFrom = Status;
+        TransitionTo(EntityState.Recovering, now);
+        var recoveringEvent = StateChangedEvent(random, recoveringFrom, EntityState.Recovering, now);
 
-            TransitionTo(EntityState.Healthy, now);
-            SetHealth(1.0, now);
-            var healthyEvent = StateChangedEvent(random, EntityState.Recovering, EntityState.Healthy, now);
+        TransitionTo(EntityState.Healthy, now);
+        SetHealth(1.0, now);
+        var healthyEvent = StateChangedEvent(random, EntityState.Recovering, EntityState.Healthy, now);
 
-            return [recoveringEvent, healthyEvent];
-        }
-
-        return [];
+        return [recoveringEvent, healthyEvent];
     }
 
     private EntityStateChangedEvent StateChangedEvent(IDeterministicRandom random, EntityState previousState, EntityState newState, DateTimeOffset now)

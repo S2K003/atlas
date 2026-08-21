@@ -1,5 +1,127 @@
 # Changelog
 
+## Stage 11 — Expanded City Content — 2026-08-21
+
+**What changed**: NOVA grows from the original three-entity vertical
+slice (PowerPlant, PowerGrid, Hospital) to six, adding `TrafficSignal`
+(Transport), `CommsHub` (Communications), and `PaymentGateway` (Commerce)
+— docs/DOMAIN_SPEC.md — each with real dependency-based behavior, not
+decoration. `Atlas.Modules.Scenarios.BuiltInScenarios` fills in three of
+its previously-honestly-empty catalog entries with real content: Network
+Outage (CommsHub fails directly), Major Traffic Accident (TrafficSignal
+fails directly, stays contained), and Payment Network Failure
+(PaymentGateway fails directly, stays contained) — 7 of the 10 named
+scenarios are now fully modeled, up from 4. The original four energy
+scenarios (Normal Day, Power Grid Failure, Heatwave, Unknown Failure)
+were extended to the full six-entity roster too, so the existing cascade
+demo now shows the whole city reacting, not just three entities.
+
+Requested directly by the user ("populate the city with more buildings"),
+as the first of a four-part push: expanded content (this stage) → UI
+overhaul → performance/code quality pass → cloud deployment, reprioritized
+ahead of the original ROADMAP.md order (the old Stage 11
+"Objectives/constraints model" etc. moves to Stage 15, unstarted — see
+ROADMAP.md's renumbering note).
+
+NOVA's dependency graph stops being one linear chain: PaymentGateway
+depends on CommsHub, not PowerGrid directly, making PowerPlant →
+PowerGrid → CommsHub → PaymentGateway a genuine three-hop chain; Hospital
+now depends on *both* PowerGrid and CommsHub, a real fan-in — losing
+network connectivity alone is a distinct, real failure mode from losing
+power, even with the lights on.
+
+**Two extractions, both driven by an actual second use, not
+speculative**:
+- **`IFailable`** (`Atlas.Modules.Simulation`) — `PowerPlant`'s own
+  `Fail`/`BeginRecovery`/`CompleteRecovery` promoted to an interface once
+  `CommsHub`, `TrafficSignal`, and `PaymentGateway` all needed the exact
+  same "a scenario can act on this entity directly" capability.
+  `SimulationWorld.ApplyScheduledEvent` dispatches to any `IFailable`
+  entity now, exactly the change a comment in that method had been
+  anticipating since Stage 5. Every implementation guards against a
+  duplicate/overlapping trigger reaching an already-transitioned entity
+  (a real cascade *and* a direct schedule, or two direct schedules)
+  being a no-op instead of throwing `InvalidEntityStateTransitionException`
+  — a real latent gap that existed in `PowerPlant` since Stage 2,
+  retrofitted here once combining `IFailable` with `ICascadeReactive` on
+  the same entity (`CommsHub`, `TrafficSignal`, `PaymentGateway`) made it
+  reachable in practice, not just in theory.
+- **`UpstreamDependencyTracker`** (`Atlas.Modules.Simulation.Entities`)
+  — extracted once `Hospital` needed a second real dependency: critical
+  the moment *either* fails, healthy again only once *both* have
+  recovered, which the single `_hasPower` bool every entity used before
+  this could not express (it would have wrongly reported "recovered" the
+  moment just one of two failed dependencies came back). Deliberately
+  immutable-by-replacement rather than a mutated `HashSet` in place —
+  `SimulatedEntity.Clone()`'s own doc comment is explicit that
+  `MemberwiseClone` is only correct when every field is immutable or a
+  value type; an immutable-by-replacement reference type satisfies that
+  same guarantee without needing a bespoke deep-copying `Clone` override
+  on every entity that has one (the type's own doc comment has the full
+  reasoning). `PowerGrid` was also migrated to it, for one tested
+  implementation instead of near-duplicated reaction logic per entity.
+
+**Key decisions**:
+- **No domain-specific event invented for TrafficSignal/PaymentGateway
+  failures** — docs/DOMAIN_SPEC.md's Transport/Commerce event lists
+  don't have a clean match for "the entity itself went down" (they're
+  about vehicles/transactions, not the infrastructure), so both emit
+  only the generic `EntityStateChangedEvent`, same honest-scoping
+  precedent `PowerGrid`/`Hospital` already set in Stage 5. `CommsHub`
+  does get one — `NetworkFailureEvent` — because DOMAIN_SPEC's
+  Communications events name that exact case.
+- **Scenario timing is real seconds, not simulated minutes/hours** for
+  the three new scenarios — caught live, before verification finished:
+  the first draft scheduled events in `TimeSpan.FromMinutes(...)`,
+  forgetting that `ISimulationClock` runs 1:1 with wall-clock time (no
+  acceleration exists yet), which would have meant waiting 20–45 real
+  minutes to see a scenario actually do anything. Rescaled to seconds,
+  matching `Power Grid Failure`'s existing fast-demo pacing
+  (`ScheduledEvent(TimeSpan.FromSeconds(30), ...)`) rather than
+  `Heatwave`/`Unknown Failure`'s deliberately slow-burn, hours-long
+  scenarios.
+- **PaymentGateway depends on CommsHub, not PowerGrid directly** — a
+  more realistic dependency (payment processing needs connectivity more
+  directly than raw power) that also happens to demonstrate the
+  dependency graph at real depth for the first time, rather than
+  everything hanging one hop off PowerGrid.
+
+**Why**: Direct user request, executed as the first of four agreed
+pieces (see "What changed"); also fills in exactly the placeholder
+scenario catalog entries `BuiltInScenarios`'s own doc comment had been
+naming as "waiting for entity types that don't exist yet" since Stage 4.
+
+**Verification**:
+- `dotnet build -p:TreatWarningsAsErrors=true` — 0 warnings, 0 errors.
+- `dotnet format --verify-no-changes` — clean.
+- `dotnet test` — **199/199 passing** in the fast suite (24 new: the
+  tracker's satisfaction/flip/immutability semantics including the
+  exact "recovering from only one of two failures" case a single bool
+  couldn't express; each new entity's cascade reaction, direct
+  Fail/BeginRecovery/CompleteRecovery cycle, and the no-op-not-a-crash
+  guard). Two pre-existing tests were updated to match genuinely new,
+  correct behavior rather than reverted: `PowerPlantTests` now asserts
+  `CompleteRecovery` without a prior `BeginRecovery` is a no-op (was:
+  asserted it threw — the old behavior was the bug this stage fixed);
+  `ScenarioRunnerTests`' "unsupported entity type" test swapped its
+  placeholder type name since `TrafficSignal` stopped being unsupported
+  mid-stage.
+- **Live, end-to-end, against the real stack**: ran Network Outage
+  against a real `Atlas.Api` (Postgres + RabbitMQ via `docker compose`)
+  and confirmed via `/api/incidents` that CommsHub, Hospital, and
+  PaymentGateway all went Critical while PowerPlant, PowerGrid, and
+  TrafficSignal never appeared in the incident list at all (confirming
+  the failure mode is genuinely independent of the power chain, not a
+  relabeled outage) — then confirmed all three incidents correctly
+  auto-resolved once CommsHub's scheduled recovery completed. Confirmed
+  all six entities render on `Atlas.Web`'s dashboard (`curl` against the
+  server-prerendered HTML).
+- Cleaned up: stopped both apps, `docker compose down`, removed scratch
+  logs.
+
+**Next**: Stage 12 (UI Overhaul) — scope to be defined; the six-entity
+city now gives it real content to actually show.
+
 ## Stage 10 — AI Incident Commander — 2026-08-21
 
 **What changed**: The AI Incident Commander (`docs/ARCHITECTURE.md` §10)

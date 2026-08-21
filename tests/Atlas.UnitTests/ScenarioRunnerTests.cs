@@ -20,12 +20,15 @@ public class ScenarioRunnerTests
         var world = activeSimulation.CurrentWorld;
         Assert.NotNull(world);
         Assert.Same(scenario, activeSimulation.CurrentScenario);
-        Assert.Equal(3, world.Entities.Count);
+        Assert.Equal(6, world.Entities.Count); // Stage 11: the full city roster, not just the original vertical slice
 
         var plant = Assert.IsType<PowerPlant>(Assert.Single(world.Entities, e => e.Name == "PowerPlant-01"));
         Assert.Equal(500, plant.CapacityMegaWatts);
         Assert.IsType<PowerGrid>(Assert.Single(world.Entities, e => e.Name == "PowerGrid-01"));
         Assert.IsType<Hospital>(Assert.Single(world.Entities, e => e.Name == "Hospital-01"));
+        Assert.IsType<CommsHub>(Assert.Single(world.Entities, e => e.Name == "CommsHub-01"));
+        Assert.IsType<TrafficSignal>(Assert.Single(world.Entities, e => e.Name == "TrafficSignal-01"));
+        Assert.IsType<PaymentGateway>(Assert.Single(world.Entities, e => e.Name == "PaymentGateway-01"));
     }
 
     [Fact]
@@ -40,9 +43,32 @@ public class ScenarioRunnerTests
         var plant = world.Entities.Single(e => e.Name == "PowerPlant-01");
         var grid = world.Entities.Single(e => e.Name == "PowerGrid-01");
         var hospital = world.Entities.Single(e => e.Name == "Hospital-01");
+        var commsHub = world.Entities.Single(e => e.Name == "CommsHub-01");
+        var trafficSignal = world.Entities.Single(e => e.Name == "TrafficSignal-01");
+        var paymentGateway = world.Entities.Single(e => e.Name == "PaymentGateway-01");
+
+        // PowerGrid depends on PowerPlant; CommsHub, TrafficSignal, and
+        // Hospital all depend on PowerGrid; Hospital also depends on
+        // CommsHub; PaymentGateway depends on CommsHub, not PowerGrid
+        // directly (Atlas.Modules.Scenarios.BuiltInScenarios.CityDependencies).
+        // DependencyGraph doesn't promise an edge order, so these compare
+        // as sets (Count + Contains) rather than an ordered sequence.
+        var gridDependents = world.DependencyGraph.GetDirectDependents(grid.Id);
+        Assert.Equal(3, gridDependents.Count);
+        Assert.Contains(commsHub.Id, gridDependents);
+        Assert.Contains(trafficSignal.Id, gridDependents);
+        Assert.Contains(hospital.Id, gridDependents);
+
+        var commsHubDependents = world.DependencyGraph.GetDirectDependents(commsHub.Id);
+        Assert.Equal(2, commsHubDependents.Count);
+        Assert.Contains(hospital.Id, commsHubDependents);
+        Assert.Contains(paymentGateway.Id, commsHubDependents);
 
         Assert.Equal([grid.Id], world.DependencyGraph.GetDirectDependents(plant.Id));
-        Assert.Equal([hospital.Id], world.DependencyGraph.GetDirectDependents(grid.Id));
+
+        // PowerPlant is still a SPOF for Hospital (every path to it runs
+        // through the grid) even though Hospital now has two direct
+        // dependencies — losing power alone is still enough to take it down.
         Assert.True(world.DependencyGraph.IsSinglePointOfFailureFor(plant.Id, hospital.Id));
     }
 
@@ -68,9 +94,12 @@ public class ScenarioRunnerTests
     {
         var activeSimulation = new ActiveSimulation();
         var runner = new ScenarioRunner(activeSimulation, NullLogger<ScenarioRunner>.Instance);
+        // "Skyscraper" — not TrafficSignal: Stage 11 gave that one a real
+        // factory (ScenarioRunner.CreateEntity), so it's no longer a
+        // usable stand-in for "an entity type nothing can create".
         var scenario = new Scenario(
             Guid.NewGuid(), "Bad Scenario", "Targets an entity type nothing can create", Seed: 1,
-            InitialConditions: [new EntityInitialCondition("TrafficSignal", "TrafficSignal-01", null, new Dictionary<string, double>())],
+            InitialConditions: [new EntityInitialCondition("Skyscraper", "Skyscraper-01", null, new Dictionary<string, double>())],
             ScheduledEvents: [], FailureRules: [], TimeSpan.FromHours(1), Objectives: []);
 
         Assert.Throws<NotSupportedException>(() => runner.Start(scenario));

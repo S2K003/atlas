@@ -156,19 +156,78 @@ content matching the schema instead) — fixed by splitting each turn into
 a tool-enabled phase and a separate tool-free structured-output phase
 (IncidentCommanderService.cs's doc comment has the full story).
 
-## STAGE 11 — Optimization
+## STAGE 11 — Expanded City Content
+- [x] Three new entity types beyond the original vertical slice:
+      TrafficSignal (Transport), CommsHub (Communications), PaymentGateway
+      (Commerce) — docs/DOMAIN_SPEC.md
+- [x] `IFailable` — extracted from PowerPlant's own three methods so a
+      scenario can act on more than one entity type directly; every
+      implementation guards against a duplicate/overlapping trigger
+      being a no-op instead of throwing
+- [x] `UpstreamDependencyTracker` — extracted once Hospital needed a
+      second real dependency (CommsHub, alongside PowerGrid); immutable-
+      by-replacement so `SimulatedEntity.Clone()` stays correct without
+      per-entity deep-copy overrides
+- [x] Real content for three previously-empty scenario catalog entries:
+      Network Outage (CommsHub), Major Traffic Accident (TrafficSignal),
+      Payment Network Failure (PaymentGateway) — plus the original four
+      energy scenarios extended to the full six-entity roster
+- [x] NOVA's dependency graph is now a genuine multi-hop, multi-fan-in
+      graph (PowerPlant → PowerGrid → CommsHub → PaymentGateway three
+      hops deep; Hospital fans in from both PowerGrid and CommsHub) —
+      not just one linear chain
+
+Requested directly by the user, reprioritized ahead of the original
+Stage 11 (renumbered to Stage 15 below, unstarted) as part of a four-part
+push: expanded city content (this stage) → UI overhaul → performance/code
+quality pass → cloud deployment. Verified live end-to-end: Network Outage
+correctly took down Hospital and PaymentGateway while PowerPlant/
+PowerGrid/TrafficSignal never left Healthy (confirming the failure mode
+is genuinely independent of the power chain, not a relabeled outage),
+and incidents correctly auto-resolved once CommsHub's scheduled recovery
+completed. One real gap caught live before it shipped: the first draft
+scheduled these three scenarios' events in simulated *minutes*
+(`ISimulationClock` runs 1:1 with wall-clock time — no acceleration
+exists yet), which would have taken 20–45 real minutes to observe;
+rescaled to seconds, matching Power Grid Failure's existing fast-demo
+pacing.
+
+## STAGE 12 — UI Overhaul
+- [ ] Not yet started — see this stage's future CHANGELOG entry for scope
+      once defined.
+
+## STAGE 13 — Performance & Code Quality Pass
+- [ ] Not yet started — benchmark-driven, per CLAUDE.md's "do not promise
+      before benchmarking" rule; scope to be defined against real
+      BenchmarkDotNet numbers, not assumed hot paths.
+
+## STAGE 14 — Cloud Deployment
+- [ ] Not yet started. Plan: make the AI Incident Commander's `IChatClient`
+      registration conditional — unconfigured (no `Ollama:BaseUrl`) by
+      default in a hosted/cloud environment, `/ai` degrades gracefully
+      rather than requiring Ollama to be reachable, and the same
+      configuration slot accepts a real cloud LLM API endpoint later
+      without a code change (the module boundary is already provider-
+      agnostic — ADR-012). Containerize Atlas.Api/Atlas.Web, deploy to a
+      real host that supports a long-running process + WebSockets + a
+      managed Postgres (Fly.io/Railway/Render/Azure Container Apps —
+      final choice TBD), get a shareable URL. A lighter, earlier version
+      of what Stage 19 (Cloud Production, below) eventually hardens —
+      not a replacement for it.
+
+## STAGE 15 — Objectives, Search & Comparison *(originally Stage 11)*
 - [ ] Objectives/constraints model
 - [ ] Intervention search
 - [ ] Scenario comparison tooling
 
-## STAGE 12 — Knowledge System
+## STAGE 16 — Knowledge System *(originally Stage 12)*
 - [ ] Historical incident store
 - [ ] Knowledge graph (Entity–Event–Incident–Cause–Intervention–Outcome–
       Scenario)
 - [ ] Lessons-learned capture
 - [ ] AI memory (similar-incident retrieval feeding AI context)
 
-## STAGE 13 — Security & Enterprise
+## STAGE 17 — Security & Enterprise *(originally Stage 13)*
 - [ ] RBAC (Viewer, Engineer, Operator, IncidentCommander, Administrator)
 - [ ] Audit logging (logins, scenario CRUD/exec, intervention
       simulate/approve/execute, config changes, admin actions)
@@ -176,15 +235,14 @@ a tool-enabled phase and a separate tool-free structured-output phase
 - [ ] Security hardening pass (HTTPS, secrets, rate limiting, input
       validation, dependency scanning)
 
-## STAGE 14 — Scale
+## STAGE 18 — Scale *(originally Stage 14)*
 - [ ] Performance improvements driven by actual benchmark data
 - [ ] Load testing
 - [ ] Large simulation support
 - [ ] Distributed workers — only if benchmarks justify it, with the
       justification documented
 
-## STAGE 15 — Cloud Production
-- [ ] Docker (`docker compose up`: API, frontend, DB, Redis, broker)
+## STAGE 19 — Cloud Production Hardening *(originally Stage 15)*
 - [ ] Infrastructure as code
 - [ ] Deployment pipeline
 - [ ] Monitoring

@@ -11,12 +11,15 @@ Populated in **Stage 4** (Scenario System):
 - `Scenario`, `EntityInitialCondition`, `ScheduledEvent`/`ScheduledEventAction`
   — the model.
 - `BuiltInScenarios` — the 10 named scenarios `ROADMAP.md` calls for.
-  Four (Normal Day, Power Grid Failure, Heatwave, Unknown Failure) are
-  fully modeled using the one entity type that exists so far
-  (PowerPlant). The other six are registered with real names/
-  descriptions/objectives but empty initial conditions — they need
-  entity types (Hospital, TrafficSignal, PaymentGateway, ...) that
-  don't exist yet. See `BuiltInScenarios`'s doc comment.
+  Seven (Normal Day, Power Grid Failure, Heatwave, Unknown Failure,
+  Network Outage, Major Traffic Accident, Payment Network Failure) are
+  fully modeled against NOVA's six entity types as of Stage 11
+  (PowerPlant, PowerGrid, Hospital, TrafficSignal, CommsHub,
+  PaymentGateway). The other three (Flood, Hospital Surge, Supply Chain
+  Disruption) are registered with real names/descriptions/objectives but
+  empty initial conditions — they need entity types (Road/vehicle,
+  EmergencyDepartment/Patient, Warehouse/DeliveryVehicle) that don't
+  exist yet. See `BuiltInScenarios`'s doc comment.
 - `IScenarioRepository` / `Infrastructure/ScenarioRepository` — combines
   the built-in catalog (code) with custom, user-saved scenarios
   (EF-persisted, schema `scenarios`, JSONB — `ScenariosDbContext`).

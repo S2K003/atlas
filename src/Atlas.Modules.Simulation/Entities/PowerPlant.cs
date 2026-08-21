@@ -10,7 +10,7 @@ namespace Atlas.Modules.Simulation.Entities;
 /// into the dependency graph (docs/ARCHITECTURE.md §9's tick algorithm
 /// step 3) alongside PowerGrid and Hospital.
 /// </summary>
-public sealed class PowerPlant : SimulatedEntity, ISimulationTickable
+public sealed class PowerPlant : SimulatedEntity, ISimulationTickable, IFailable
 {
     public const string EntityType = "PowerPlant";
 
@@ -51,9 +51,25 @@ public sealed class PowerPlant : SimulatedEntity, ISimulationTickable
         return [new PowerGeneratedEvent(envelope, Id, CurrentGenerationMegaWatts)];
     }
 
-    /// <summary>A sudden failure — jumps straight to Critical rather than easing through Degraded/Warning, which <see cref="EntityStateTransitions"/> allows for exactly this reason.</summary>
+    /// <summary>
+    /// A sudden failure — jumps straight to Critical rather than easing
+    /// through Degraded/Warning, which <see cref="EntityStateTransitions"/>
+    /// allows for exactly this reason. A no-op, not a crash, if already
+    /// Critical/Offline: <see cref="EntityStateTransitions.IsValid"/>
+    /// rejects a same-or-worsening-severity "transition" that isn't
+    /// actually worsening, and since Stage 11 an <see cref="IFailable"/>
+    /// entity can be reached by more than one independent trigger (a
+    /// scenario's own schedule, a what-if intervention, a real cascade,
+    /// or more than one of those at once) — guarding here is what keeps
+    /// "already down" idempotent instead of throwing.
+    /// </summary>
     public IReadOnlyList<IDomainEvent> Fail(IDeterministicRandom random, DateTimeOffset now)
     {
+        if (Status is EntityState.Critical or EntityState.Offline)
+        {
+            return [];
+        }
+
         var previousState = Status;
         TransitionTo(EntityState.Critical, now);
         SetHealth(0.0, now);
@@ -67,15 +83,27 @@ public sealed class PowerPlant : SimulatedEntity, ISimulationTickable
         ];
     }
 
+    /// <summary>No-op if already Healthy (nothing to recover from) or already Recovering — same idempotency reasoning as <see cref="Fail"/>.</summary>
     public IReadOnlyList<IDomainEvent> BeginRecovery(IDeterministicRandom random, DateTimeOffset now)
     {
+        if (Status is EntityState.Healthy or EntityState.Recovering)
+        {
+            return [];
+        }
+
         var previousState = Status;
         TransitionTo(EntityState.Recovering, now);
         return [StateChangedEvent(random, previousState, EntityState.Recovering, now)];
     }
 
+    /// <summary>No-op unless currently Recovering — <see cref="EntityStateTransitions"/> only allows reaching Healthy from Recovering, so completing recovery from anywhere else isn't a valid transition to begin with.</summary>
     public IReadOnlyList<IDomainEvent> CompleteRecovery(IDeterministicRandom random, DateTimeOffset now)
     {
+        if (Status != EntityState.Recovering)
+        {
+            return [];
+        }
+
         var previousState = Status;
         TransitionTo(EntityState.Healthy, now);
         SetHealth(1.0, now);
