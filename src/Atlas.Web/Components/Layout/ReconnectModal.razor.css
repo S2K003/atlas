@@ -19,29 +19,34 @@
     display: block;
 }
 
-
+/* Stage 14 follow-up (docs/CHANGELOG.md) — this used to be Microsoft's
+   default white dialog, which reads as a stray browser popup against
+   ATLAS's dark SCADA terminal, not "this app just lost its connection".
+   Restyled with the same tokens (app.css's :root custom properties)
+   every other panel already uses, so a real disconnect is unmistakable
+   instead of easy to dismiss without registering what it means. */
 #components-reconnect-modal {
-    background-color: white;
-    width: 20rem;
+    background-color: var(--atlas-bg-elevated);
+    color: var(--atlas-text);
+    font-family: var(--atlas-font-mono, "JetBrains Mono", ui-monospace, monospace);
+    width: 22rem;
     margin: 20vh auto;
-    padding: 2rem;
-    border: 0;
-    border-radius: 0.5rem;
-    box-shadow: 0 3px 6px 2px rgba(0, 0, 0, 0.3);
+    padding: 1.75rem;
+    border: 1px solid var(--atlas-border-bright, #2f8a5f);
+    border-radius: 0;
+    box-shadow: 0 0 0 1px var(--atlas-border, #1f4d3a), 0 8px 28px rgba(0, 0, 0, 0.6);
     opacity: 0;
     transition: display 0.5s allow-discrete, overlay 0.5s allow-discrete;
     animation: components-reconnect-modal-fadeOutOpacity 0.5s both;
-    &[open]
-
-{
-    animation: components-reconnect-modal-slideUp 1.5s cubic-bezier(.05, .89, .25, 1.02) 0.3s, components-reconnect-modal-fadeInOpacity 0.5s ease-in-out 0.3s;
-    animation-fill-mode: both;
 }
 
-}
+    #components-reconnect-modal[open] {
+        animation: components-reconnect-modal-slideUp 1.5s cubic-bezier(.05, .89, .25, 1.02) 0.3s, components-reconnect-modal-fadeInOpacity 0.5s ease-in-out 0.3s;
+        animation-fill-mode: both;
+    }
 
 #components-reconnect-modal::backdrop {
-    background-color: rgba(0, 0, 0, 0.4);
+    background-color: rgba(0, 0, 0, 0.75);
     animation: components-reconnect-modal-fadeInOpacity 0.5s ease-in-out;
     opacity: 1;
 }
@@ -86,33 +91,46 @@
 #components-reconnect-modal p {
     margin: 0;
     text-align: center;
+    font-size: 0.92rem;
+}
+
+#components-reconnect-modal p::before {
+    content: "// ";
+    color: var(--atlas-accent, #ffb000);
 }
 
 #components-reconnect-modal button {
-    border: 0;
-    background-color: #6b9ed2;
-    color: white;
-    padding: 4px 24px;
-    border-radius: 4px;
+    border: 1px solid var(--atlas-accent, #ffb000);
+    background-color: transparent;
+    color: var(--atlas-accent, #ffb000);
+    font-family: inherit;
+    font-size: 0.85rem;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    padding: 0.4rem 1.5rem;
+    border-radius: 0;
+    cursor: pointer;
 }
 
     #components-reconnect-modal button:hover {
-        background-color: #3b6ea2;
+        background-color: var(--atlas-accent, #ffb000);
+        color: var(--atlas-bg, #05070a);
     }
 
     #components-reconnect-modal button:active {
-        background-color: #6b9ed2;
+        background-color: var(--atlas-accent-dim, #7a5600);
+        border-color: var(--atlas-accent-dim, #7a5600);
     }
 
 .components-rejoining-animation {
     position: relative;
-    width: 80px;
-    height: 80px;
+    width: 64px;
+    height: 64px;
 }
 
     .components-rejoining-animation div {
         position: absolute;
-        border: 3px solid #0087ff;
+        border: 3px solid var(--atlas-text, #b7f0c8);
         opacity: 1;
         border-radius: 50%;
         animation: components-rejoining-animation 1.5s cubic-bezier(0, 0.2, 0.8, 1) infinite;
@@ -124,24 +142,24 @@
 
 @keyframes components-rejoining-animation {
     0% {
-        top: 40px;
-        left: 40px;
+        top: 32px;
+        left: 32px;
         width: 0;
         height: 0;
         opacity: 0;
     }
 
     4.9% {
-        top: 40px;
-        left: 40px;
+        top: 32px;
+        left: 32px;
         width: 0;
         height: 0;
         opacity: 0;
     }
 
     5% {
-        top: 40px;
-        left: 40px;
+        top: 32px;
+        left: 32px;
         width: 0;
         height: 0;
         opacity: 1;
@@ -150,8 +168,8 @@
     100% {
         top: 0px;
         left: 0px;
-        width: 80px;
-        height: 80px;
+        width: 64px;
+        height: 64px;
         opacity: 0;
     }
 }

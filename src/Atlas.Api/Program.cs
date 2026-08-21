@@ -89,7 +89,17 @@ builder.Services.AddAIModule(aiEnabled);
 // actually ticks the world.
 builder.Services.AddSimulationEngine(builder.Configuration);
 
-builder.Services.AddSignalR();
+// Stage 14 follow-up (docs/CHANGELOG.md) — same reasoning as Atlas.Web's
+// own circuit hub tightening: WorldHub/IncidentHub connections cross the
+// same public-internet-plus-hosting-proxy hop, and IncidentHub in
+// particular can go quiet for long stretches between incidents with no
+// server-to-client traffic at all, the same idle profile that turned out
+// to matter for Atlas.Web's own connection.
+builder.Services.AddSignalR(options =>
+{
+    options.KeepAliveInterval = TimeSpan.FromSeconds(5);
+    options.ClientTimeoutInterval = TimeSpan.FromSeconds(15);
+});
 
 // WorldHubBroadcastHandler depends on WorldHub (an Atlas.Api type), so it
 // registers here rather than inside AddSimulationEngine — see its own

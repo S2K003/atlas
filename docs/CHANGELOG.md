@@ -1,5 +1,71 @@
 # Changelog
 
+## Stage 14 follow-up #2 — live-deployment bug: interactive pages went silently unresponsive — 2026-08-21
+
+**What changed**: Reported live from the deployed site: `/replay`'s run
+dropdown populated correctly, but selecting a run showed nothing;
+`/what-if`'s form populated correctly, but clicking Compare produced
+nothing. Diagnosed with direct evidence, not guessed — curled Atlas.Api
+directly and confirmed `/api/replay/runs`, `/api/replay/runs/{id}/timeline`,
+and `/api/incidents` all returned complete, correctly-shaped data (a
+full 85-tick cascade, real incidents with the right DTO shape). The
+backend and the data contract were both provably correct, which narrowed
+the cause to the client. Three screenshots then confirmed the same
+pattern across `/replay`, `/what-if`, and `/resilience` — initial data
+loads fine, nothing clicked afterward does anything — while City View
+(`/`) stayed fully responsive throughout.
+
+Root cause: City View is the only page that receives a constant stream
+of server-push traffic (a `WorldHub` push every second from the live
+tick loop). Every other `InteractiveServer` page goes quiet immediately
+after its initial data load — exactly the idle profile a hosting
+platform's own reverse proxy can silently drop a WebSocket during,
+without either end ever seeing a clean close (so Blazor's own
+reconnect-detection never fires, and the page just stops responding with
+no visible sign why).
+
+**Fix**: tightened SignalR's `KeepAliveInterval`/`ClientTimeoutInterval`
+(5s / 15s, from the 15s / 30s defaults) on both hubs that matter here —
+Atlas.Web's own Blazor Server circuit (the connection every click and
+dropdown-change on every page depends on) and Atlas.Api's `WorldHub`/
+`IncidentHub` (same proxy-hop risk, defensively). Also restyled the
+Blazor Server reconnect dialog (`ReconnectModal.razor.css`) to match
+ATLAS's own SCADA-terminal palette — it was still Microsoft's default
+white dialog, which reads as a stray browser popup against this app's
+dark theme, not "the app just lost its connection." If a disconnect ever
+does happen despite the tighter keep-alive, it's now unmistakable
+instead of invisible.
+
+**Key decisions**:
+- **Fixed both hubs, even though only Atlas.Web's circuit was proven to
+  be the reported symptom's cause.** `WorldHub`/`IncidentHub` cross the
+  identical kind of proxy hop, and `IncidentHub` specifically can go
+  quiet for long stretches between incidents — the same idle profile
+  that turned out to matter. Cheap, low-risk insurance against the same
+  class of bug resurfacing somewhere else, not scope creep.
+- **Tightened keep-alive rather than adding a polling fallback.**
+  SignalR's keep-alive ping existing specifically to survive intermediate
+  proxies is the standard, well-documented mechanism for this exact
+  problem — the fix was making it fire more often than a tight free-tier
+  proxy timeout, not replacing the mechanism.
+
+**Verification**: full solution build clean, `dotnet format
+--verify-no-changes` clean, 204 unit + 2 architecture + 8 integration
+tests passing (unchanged — this fix has no unit-testable logic of its
+own, it's transport configuration). **Requires a redeploy of both Render
+services to take effect** — not yet verified live against the actual
+proxy behavior that caused this, since that can only be observed against
+the real hosting environment.
+
+**Next**: after redeploying, re-test `/replay` and `/what-if` on the
+live site. If the keep-alive tightening doesn't fully resolve it (Render's
+proxy idle window could still be tighter than 5s in the worst case),
+the next lever is Blazor Server's own client-side reconnection
+aggressiveness, or moving these pages toward Auto/WebAssembly render
+mode — not attempted here since it's a bigger change than this problem
+has yet demonstrated it needs (CLAUDE.md: no fix without a demonstrated
+problem).
+
 ## Stage 14 follow-up — live-deployment bug: Live Event Stream never caught up — 2026-08-21
 
 **What changed**: First real live deployment (Render + Neon), found via
