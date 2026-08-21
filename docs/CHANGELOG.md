@@ -81,6 +81,73 @@ performance/code quality → cloud deployment).
 - Cleaned up: stopped both apps, `docker compose down`, removed scratch
   files.
 
+**Two follow-up rounds of direct user feedback, both addressed before
+this stage closed**:
+
+1. *"The map is really bad, fix the issue of map being zoomed, make it
+   3d."* Root cause of the zoom: `CityMap.razor`'s SVG used
+   `viewBox="0 0 100 80"` with pixel-scale magic numbers (node radius
+   6-7.5, font-size 9-11) inside it — those aren't pixels in an SVG,
+   they're viewBox *units*, so an 11-unit label was proportionally
+   ~14% of the entire canvas height, and a 6-7.5-unit circle wasn't much
+   smaller — everything looked zoomed because relative to the canvas it
+   effectively was. Rebuilt as a real isometric projection: each entity
+   is now a three-faced extruded block (top/left/right, CSS
+   `brightness()`-shaded for the standard isometric-cube look) standing
+   on a floor-tile grid positioned by dependency-graph depth, on a
+   properly-scaled `0 0 420 300` viewBox. Chose precise SVG polygon math
+   over CSS 3D transforms (`perspective`/`rotateX`/`preserve-3d`)
+   deliberately — there's no browser in this environment to eyeball a
+   live 3D transform render in, but every polygon coordinate here is a
+   plain, hand-verifiable number. Caught a second real bug in the same
+   pass, live: the tallest building's (`PowerPlant`) type label rendered
+   at `y=7.5` against a 300-tall viewBox — clipped almost exactly against
+   the top edge. Fixed by increasing the vertical projection offset with
+   real headroom margins computed for the tallest/shortest buildings,
+   re-verified the fix landed (`y=37.5`) before moving on.
+2. *"Make sure it is not in the claude default template form of UI,
+   make it extremely unique."* The first design-system pass (dark
+   background, blue accent `#4fa3ff`, rounded pill badges, soft
+   drop-shadow cards, 8px border-radius everywhere) was functionally
+   fine but is *the* generic look most AI-generated dashboards default
+   to — recognizable as a template, not as ATLAS. Replaced with
+   something actually motivated by what this tool models: real
+   SCADA/industrial-control-room systems (the literal thing "power grid
+   + hospital + comms hub dependency monitoring" represents) use
+   monochrome phosphor terminal displays, not rounded SaaS-product
+   chrome. New palette: near-black background, phosphor-green body text,
+   a distinct amber accent (dual-tone, not a single accent color),
+   `border-radius: 0` throughout, a real monospace display face
+   (JetBrains Mono via Google Fonts — a normal browser page, not a
+   sandboxed environment, so loading one is low-risk) as the *primary*
+   font, not just for code. Distinctive motifs tying every page back to
+   one visual language: bracketed HUD-style corner marks on every panel
+   (`.card`, `.city-map-wrap`, `.what-if-column`), `[ BRACKETED ]`
+   buttons, `■`-block status badges instead of rounded dots, `//`/`>`
+   comment-style prefixes on headings, a `$ ` prompt prefix on the live
+   event stream, an animated blinking cursor after the brand mark, and a
+   faint scanline overlay (`pointer-events: none`, low opacity,
+   `mix-blend-mode: overlay` — atmosphere, not a readability hazard).
+   Semantic status colors (healthy/degraded/warning/critical/offline/
+   recovering) deliberately stayed full-color rather than true
+   monochrome — legibility for what actually matters (is this entity OK)
+   wins over strict theme purity. One real CSS bug caught while writing
+   this: `content: "\25A0 "` (a status-block glyph followed by a space)
+   — CSS consumes a single trailing space after a hex escape as the
+   escape's own terminator, not literal content, so the space would have
+   silently never rendered; fixed with an explicit `\0020` escape for
+   the space itself.
+
+**Verification (both follow-up rounds)**: `dotnet build -p:TreatWarningsAsErrors=true`
+(0/0), `dotnet format --verify-no-changes` (clean), `dotnet test`
+(199/199, unchanged). Live: confirmed the isometric map's SVG polygon
+coordinates against hand-calculated isometric-projection math (exact
+match), confirmed no out-of-bounds/clipped coordinates across all six
+buildings after the label fix, confirmed the Google Fonts stylesheet
+and the new CSS variables serve correctly, confirmed all six pages
+still load, and re-confirmed Network Outage still drives the right
+live color changes (3 critical / 3 healthy) through the redesigned map.
+
 **Next**: Stage 13 (Performance & Code Quality Pass) — benchmark-driven,
 per `CLAUDE.md`'s "do not promise before benchmarking" rule.
 

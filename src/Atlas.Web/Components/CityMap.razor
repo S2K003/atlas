@@ -1,3 +1,4 @@
+@using System.Globalization
 @using Atlas.SharedKernel.RealTime
 
 @if (Entities.Count == 0)
@@ -7,29 +8,38 @@
 else
 {
     <div class="city-map-wrap">
-        <svg class="city-map" viewBox="0 0 100 80" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="NOVA city dependency map">
-            @foreach (var (fromType, toType) in EdgesPresent())
-            {
-                var from = Layout[fromType];
-                var to = Layout[toType];
-                <line class="city-map-edge" x1="@from.X" y1="@from.Y" x2="@to.X" y2="@to.Y" marker-end="url(#atlas-arrow)" />
-            }
-
+        <svg class="city-map" viewBox="0 0 420 300" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="NOVA city dependency map, isometric view">
             <defs>
-                <marker id="atlas-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
+                <marker id="atlas-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
                     <path d="M0,0 L8,4 L0,8 Z" fill="var(--atlas-border)" />
                 </marker>
             </defs>
 
+            @* Ground tile under every building first, so edges/buildings draw on top of the floor, not the other way round. *@
             @foreach (var entity in PlaceableEntities())
             {
-                var position = Layout[entity.Type];
-                <g transform="@($"translate({position.X.ToString(System.Globalization.CultureInfo.InvariantCulture)},{position.Y.ToString(System.Globalization.CultureInfo.InvariantCulture)})")">
-                    <circle class="city-map-node-ring" r="7.5" style="stroke:@StatusColorVar(entity.Status)" />
-                    <circle class="city-map-node-body" r="6" />
-                    <text class="city-map-node-type" y="-10">@entity.Type</text>
-                    <text class="city-map-node-label" y="13">@entity.Name</text>
-                </g>
+                var b = Layout[entity.Type];
+                <polygon class="city-map-ground" points="@GroundTilePoints(b)" />
+            }
+
+            @* Rooftop-to-rooftop dependency lines — drawn before the buildings so a building's own faces sit visually in front of the line reaching it, not behind. *@
+            @foreach (var (fromType, toType) in EdgesPresent())
+            {
+                var from = Layout[fromType];
+                var to = Layout[toType];
+                <line class="city-map-edge" x1="@X(from.GroundX)" y1="@Y(RoofY(from))" x2="@X(to.GroundX)" y2="@Y(RoofY(to))" marker-end="url(#atlas-arrow)" />
+            }
+
+            @foreach (var entity in PlaceableEntities())
+            {
+                var b = Layout[entity.Type];
+                var color = StatusColorVar(entity.Status);
+                <polygon class="city-map-face city-map-face-left" points="@LeftFacePoints(b)" style="fill:@color" />
+                <polygon class="city-map-face city-map-face-right" points="@RightFacePoints(b)" style="fill:@color" />
+                <polygon class="city-map-face city-map-face-top" points="@TopFacePoints(b)" style="fill:@color" />
+                @* <text> itself can't carry attributes here — it's a Razor-reserved tag name (its own markup-transition directive) even inside SVG, so x/y/class move to a nested <tspan> instead. *@
+                <text><tspan class="city-map-node-type" x="@X(b.GroundX)" y="@Y(RoofY(b) - TileH)">@entity.Type</tspan></text>
+                <text><tspan class="city-map-node-label" x="@X(b.GroundX)" y="@Y(b.GroundY + TileH)">@entity.Name</tspan></text>
             }
         </svg>
 
@@ -49,28 +59,47 @@ else
     [Parameter, EditorRequired]
     public IReadOnlyList<EntitySnapshotDto> Entities { get; set; } = [];
 
+    // Isometric ("2:1") tile projection — a diamond tileW wide, tileH
+    // tall, per (col, row) grid cell: screenX = (col - row) * tileW/2,
+    // screenY = (col + row) * tileH/2. A building is that diamond
+    // ("ground tile") extruded upward by Height, giving three visible
+    // faces (top/left/right) — the standard technique isometric city-
+    // builder games use, chosen over real CSS 3D transforms
+    // (perspective/rotateX/preserve-3d) specifically because every
+    // coordinate here is a plain, precisely-computable number I can
+    // verify structurally (this dev environment has no browser to
+    // eyeball a live 3D transform in) rather than trusting a browser's
+    // 3D rendering/projection to come out right.
+    private const double TileW = 70;
+    private const double TileH = 35;
+
+    private readonly record struct Building(double GroundX, double GroundY, double Height);
+
     /// <summary>
     /// A deliberate schematic layout keyed by <see cref="ISimulatedEntity.Type"/>,
     /// not literal <c>GeoLocation</c> coordinates — NOVA is fictional with
     /// "no real-world geodesy requirement" (<c>GeoLocation</c>'s own doc
     /// comment), and the small offsets <c>BuiltInScenarios</c> assigns
     /// entities aren't designed to produce a good-looking map layout, just
-    /// to be distinct points. A hand-placed topology diagram (source on
-    /// the left, fan-out following the real dependency graph) reads far
-    /// better than auto-scaled raw coordinates would for a 6-node graph —
-    /// the same choice a Kubernetes/cloud-architecture dashboard makes.
-    /// Two entities sharing a type would currently overlap at the same
-    /// point; not a real gap yet since every built-in scenario creates
-    /// exactly one of each.
+    /// to be distinct points. <see cref="Building.Height"/> is purely
+    /// decorative (no live entity property drives it) — varied per type
+    /// only for visual interest (PowerPlant reads as a tall power-station
+    /// stack, TrafficSignal as a small pole). Two entities sharing a type
+    /// would currently overlap at the same grid cell; not a real gap yet
+    /// since every built-in scenario creates exactly one of each.
     /// </summary>
-    private static readonly Dictionary<string, (double X, double Y)> Layout = new(StringComparer.Ordinal)
+    private static readonly Dictionary<string, Building> Layout = new(StringComparer.Ordinal)
     {
-        ["PowerPlant"] = (8, 50),
-        ["PowerGrid"] = (30, 50),
-        ["CommsHub"] = (52, 30),
-        ["TrafficSignal"] = (52, 70),
-        ["Hospital"] = (78, 20),
-        ["PaymentGateway"] = (78, 50),
+        // (col, row) -> iso(col,row), matching the real dependency graph's
+        // shape: PowerPlant/PowerGrid form the spine; CommsHub/TrafficSignal
+        // both branch off PowerGrid; Hospital/PaymentGateway sit one hop
+        // further out, off CommsHub.
+        ["PowerPlant"] = new(Iso(0, 1).X, Iso(0, 1).Y, 65),
+        ["PowerGrid"] = new(Iso(1, 1).X, Iso(1, 1).Y, 55),
+        ["CommsHub"] = new(Iso(2, 0).X, Iso(2, 0).Y, 50),
+        ["TrafficSignal"] = new(Iso(2, 2).X, Iso(2, 2).Y, 32),
+        ["Hospital"] = new(Iso(3, 0).X, Iso(3, 0).Y, 60),
+        ["PaymentGateway"] = new(Iso(3, 1).X, Iso(3, 1).Y, 40),
     };
 
     /// <summary>Mirrors <c>Atlas.Modules.Scenarios.BuiltInScenarios.CityDependencies</c> at the type level — this is a display concern with no live dependency-graph feed over SignalR (yet), so it's asserted here rather than fetched.</summary>
@@ -84,6 +113,27 @@ else
         ("CommsHub", "PaymentGateway"),
     ];
 
+    // The grid's own local origin (0,0 in iso space, before centering
+    // in the SVG's viewBox) — X()/Y() below add the actual viewBox
+    // offset once, at render time, rather than baking it into every
+    // Layout entry.
+    private static (double X, double Y) Iso(int col, int row) =>
+        ((col - row) * TileW / 2, (col + row) * TileH / 2);
+
+    private static double X(double localX) => localX + 210; // viewBox is 420 wide; grid spans roughly -70..+105 locally, so +210 centers it
+
+    // viewBox is 300 tall. +90 alone left PowerPlant's type label (the
+    // tallest building, so the highest/most-negative local Y) rendering
+    // at y=7.5 — practically clipped against the top edge, confirmed
+    // live before this was caught. +120 gives every label real headroom:
+    // the highest local Y across all six buildings' type labels is
+    // -82.5 (PowerPlant), landing at y=37.5; the lowest local Y across
+    // all six name labels is 105 (TrafficSignal), landing at y=225 — both
+    // comfortably inside 0..300.
+    private static double Y(double localY) => localY + 120;
+
+    private static double RoofY(Building b) => b.GroundY - b.Height;
+
     private IEnumerable<(string From, string To)> EdgesPresent()
     {
         var typesPresent = Entities.Select(e => e.Type).ToHashSet(StringComparer.Ordinal);
@@ -93,6 +143,49 @@ else
     /// <summary>Entities whose type this schematic knows how to place — an unrecognized future entity type is skipped here rather than guessing a position, not rendered as broken markup.</summary>
     private IEnumerable<EntitySnapshotDto> PlaceableEntities() =>
         Entities.Where(e => Layout.ContainsKey(e.Type)).OrderBy(e => e.Type, StringComparer.Ordinal);
+
+    /// <summary>The faint diamond a building "stands on" at ground level — drawn for every placeable entity (not just ones with edges) so the floor reads as a coherent grid even for isolated nodes.</summary>
+    private static string GroundTilePoints(Building b) => Points(
+        (b.GroundX, b.GroundY - TileH / 2),
+        (b.GroundX + TileW / 2, b.GroundY),
+        (b.GroundX, b.GroundY + TileH / 2),
+        (b.GroundX - TileW / 2, b.GroundY));
+
+    /// <summary>The roof — the same diamond shape as a ground tile, just lifted up by <see cref="Building.Height"/>.</summary>
+    private static string TopFacePoints(Building b)
+    {
+        var roofY = RoofY(b);
+        return Points(
+            (b.GroundX, roofY - TileH / 2),
+            (b.GroundX + TileW / 2, roofY),
+            (b.GroundX, roofY + TileH / 2),
+            (b.GroundX - TileW / 2, roofY));
+    }
+
+    /// <summary>The left-visible wall — from the roof's west/south edge straight down to the ground tile's matching edge.</summary>
+    private static string LeftFacePoints(Building b)
+    {
+        var roofY = RoofY(b);
+        return Points(
+            (b.GroundX - TileW / 2, roofY),
+            (b.GroundX, roofY + TileH / 2),
+            (b.GroundX, b.GroundY + TileH / 2),
+            (b.GroundX - TileW / 2, b.GroundY));
+    }
+
+    /// <summary>The right-visible wall — mirror of <see cref="LeftFacePoints"/> on the south/east edge.</summary>
+    private static string RightFacePoints(Building b)
+    {
+        var roofY = RoofY(b);
+        return Points(
+            (b.GroundX, roofY + TileH / 2),
+            (b.GroundX + TileW / 2, roofY),
+            (b.GroundX + TileW / 2, b.GroundY),
+            (b.GroundX, b.GroundY + TileH / 2));
+    }
+
+    private static string Points(params (double LocalX, double LocalY)[] points) =>
+        string.Join(" ", points.Select(p => $"{X(p.LocalX).ToString(CultureInfo.InvariantCulture)},{Y(p.LocalY).ToString(CultureInfo.InvariantCulture)}"));
 
     private static string StatusColorVar(string status) => status switch
     {

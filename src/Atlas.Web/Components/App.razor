@@ -6,6 +6,14 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <base href="/" />
     <ResourcePreloader />
+    <!-- Stage 12's SCADA-terminal redesign leans on a real monospace
+         display face, not just the browser's fallback monospace — this
+         is a normal browser page (unlike a sandboxed Artifact), so a
+         Google Fonts stylesheet is a reasonable, low-risk addition, with
+         a full generic fallback stack in app.css if it's ever unreachable. -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
     <link rel="stylesheet" href="@Assets["app.css"]" />
     <link rel="stylesheet" href="@Assets["Atlas.Web.styles.css"]" />
     <ImportMap />

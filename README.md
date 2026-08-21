@@ -35,10 +35,12 @@ now has six entity types (PowerPlant, PowerGrid, Hospital, TrafficSignal,
 CommsHub, PaymentGateway) across Energy, Transport, Communications,
 Healthcare, and Commerce, with a real multi-hop, multi-dependency city
 graph and 7 of 10 built-in scenarios fully modeled — and a UI overhaul
-(Stage 12): a real dark-console design system, a shared nav shell, and a
-live SVG city topology map (color-coded by real-time entity status)
-reused across the dashboard, replay, and what-if pages (Stages 4 and 5
-are backend-only by explicit choice — see
+(Stage 12): a SCADA/industrial-control-room terminal aesthetic (monospace
+throughout, phosphor amber/green, sharp-cornered bracketed HUD panels —
+deliberately not the generic dark-mode/blue-accent/rounded-card look),
+a shared nav shell, and a live isometric SVG city map (color-coded by
+real-time entity status) reused across the dashboard, replay, and
+what-if pages (Stages 4 and 5 are backend-only by explicit choice — see
 `docs/CHANGELOG.md`'s Stage 4 entry for why). See
 [`ROADMAP.md`](ROADMAP.md) for the stage-by-stage plan and
 [`docs/CHANGELOG.md`](docs/CHANGELOG.md) for what's landed so far.

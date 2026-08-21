@@ -220,6 +220,32 @@ PaymentGateway while PowerPlant/PowerGrid/TrafficSignal stayed healthy
 (green) — the visual state genuinely tracks live simulation data, not
 static markup.
 
+**Two follow-up rounds of direct user feedback, both addressed before
+this stage closed**:
+1. *"The map is really bad, fix the issue of map being zoomed, make it
+   3d."* The zoom bug: the SVG's `viewBox` was `0 0 100 80` with
+   pixel-scale magic numbers (font-size 9-11, node radius 6-7.5) inside
+   it — not pixels in an SVG, viewBox *units*, so an 11-unit label was
+   ~14% of the entire canvas. Rebuilt `CityMap.razor` as a real
+   isometric projection (precise SVG polygon math — three extruded
+   faces per entity, chosen over CSS 3D transforms specifically because
+   every coordinate is verifiable without a browser to eyeball a live
+   `perspective`/`rotateX` render in) on a properly-scaled `0 0 420 300`
+   viewBox. Caught and fixed a second clipping bug in the same pass: the
+   tallest building's label rendered at `y=7.5`, almost exactly on the
+   canvas edge.
+2. *"Make sure it is not in the claude default template form of UI,
+   make it extremely unique."* The first design-system pass (dark
+   background, blue accent, rounded pill badges, soft cards) was
+   functionally fine but is the generic look most AI-generated
+   dashboards default to. Replaced with something actually motivated by
+   what ATLAS models — a SCADA/industrial-control-room terminal
+   aesthetic (monospace throughout via a real JetBrains Mono webfont,
+   phosphor amber/green duotone, sharp corners, bracketed HUD-style
+   panel corners, a scanline overlay, a blinking terminal cursor on the
+   brand mark) — the literal thing "power grid + hospital + comms hub
+   dependency monitoring" is modeling, not a SaaS product.
+
 ## STAGE 13 — Performance & Code Quality Pass
 - [ ] Not yet started — benchmark-driven, per CLAUDE.md's "do not promise
       before benchmarking" rule; scope to be defined against real
