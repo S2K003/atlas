@@ -274,7 +274,7 @@ this stage closed**:
       curve (`docs/PERFORMANCE.md`, plus a doc-comment pointer on
       `DependencyGraph.FindSinglePointsOfFailure`), not a rewrite.
 
-## STAGE 14 — Cloud Deployment — in progress
+## STAGE 14 — Cloud Deployment — done
 - [x] **AI made conditional** (ADR-013): `Ai:BaseUrl` (renamed from
       `Ollama:BaseUrl`) is blank by default outside local dev. When
       blank, `Atlas.Api` registers no `IChatClient` at all, and
@@ -304,16 +304,25 @@ this stage closed**:
       Development, `/api/ai/status` correctly `{"enabled":false}`, and
       Atlas.Web's home page rendering the live city through the
       containerized Atlas.Api. Full guide: `docs/DEPLOYMENT.md`.
-- [ ] Deploy to a real host that supports a long-running process +
-      WebSockets + a managed Postgres. `docs/DEPLOYMENT.md` recommends a
-      genuinely-free stack verified live via web search this stage
-      (Railway and Fly.io both dropped their free tiers since this
-      project started, so neither is recommended despite being the
-      "obvious" names): Neon (Postgres, free forever) + CloudAMQP
-      (RabbitMQ, optional, free forever) + Render (both apps, free web
-      services, native Dockerfile/monorepo support). Get a shareable
-      URL. A lighter, earlier version of what Stage 19 (Cloud
-      Production, below) eventually hardens — not a replacement for it.
+- [x] Deploy to a real host: live on Neon (Postgres) + Render (both
+      apps), per `docs/DEPLOYMENT.md`'s verified-free stack (Railway and
+      Fly.io both dropped their free tiers since this project started,
+      so neither is recommended despite being the "obvious" names).
+- [x] **First live-deployment bug, found and fixed**: the deployed
+      dashboard's "Live Event Stream" showed "No events yet"
+      indefinitely. Diagnosed from real Render logs, not guessed —
+      Atlas.Api's tick loop was confirmed rock-solid (2 durable-event-log
+      inserts every second, no gaps), narrowing it to live-push delivery.
+      Root cause: `Home.razor`'s event stream only appended events pushed
+      *after* connecting, with no equivalent of `GetSnapshot`'s Stage 6
+      "fetch current state on connect" fix. Fixed with the same pattern:
+      a new `RecentEventBuffer` (in-memory, capacity-20, newest-first)
+      that `WorldHubBroadcastHandler` appends to on every broadcast, and
+      a new `WorldHub.GetRecentEvents()` RPC a client invokes once on
+      connect. Verified live with a throwaway SignalR client, not just
+      unit tests (this was a gap unit tests hadn't caught in the first
+      place) — see `docs/CHANGELOG.md`'s "Stage 14 follow-up" entry for
+      the full diagnosis.
 
 ## STAGE 15 — Objectives, Search & Comparison *(originally Stage 11)*
 - [ ] Objectives/constraints model

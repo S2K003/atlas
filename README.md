@@ -45,10 +45,10 @@ what-if pages (Stages 4 and 5 are backend-only by explicit choice — see
 pass (Stage 13): BenchmarkDotNet numbers for the tick loop and dependency
 graph (`docs/PERFORMANCE.md` — no bottleneck found at NOVA's real scale)
 and a shared entity base class removing 6x duplicated code — and cloud
-deployment (Stage 14, in progress): AI is off by default and blank-but-
-fillable outside local dev (ADR-013), and both Atlas.Api and Atlas.Web
-are containerized and deployable (`docs/DEPLOYMENT.md`). See
-[`ROADMAP.md`](ROADMAP.md) for the stage-by-stage plan and
+deployment (Stage 14): AI is off by default and blank-but-fillable
+outside local dev (ADR-013), both Atlas.Api and Atlas.Web are
+containerized (`docs/DEPLOYMENT.md`), and the app is live on Neon +
+Render. See [`ROADMAP.md`](ROADMAP.md) for the stage-by-stage plan and
 [`docs/CHANGELOG.md`](docs/CHANGELOG.md) for what's landed so far.
 
 ## Prerequisites

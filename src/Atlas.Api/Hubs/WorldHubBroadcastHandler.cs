@@ -20,7 +20,7 @@ namespace Atlas.Api.Hubs;
 /// — registering it here, not inside <c>AddSimulationEngine</c>, is what
 /// keeps the module transport-agnostic (docs/ARCHITECTURE.md §6).
 /// </summary>
-public sealed class WorldHubBroadcastHandler(IHubContext<WorldHub> hubContext, ActiveSimulation activeSimulation) :
+public sealed class WorldHubBroadcastHandler(IHubContext<WorldHub> hubContext, ActiveSimulation activeSimulation, RecentEventBuffer recentEvents) :
     IDomainEventHandler<PowerGeneratedEvent>,
     IDomainEventHandler<PowerFailureEvent>,
     IDomainEventHandler<PowerRestoredEvent>,
@@ -42,6 +42,12 @@ public sealed class WorldHubBroadcastHandler(IHubContext<WorldHub> hubContext, A
 
     private async Task BroadcastAsync(SimulationEventBroadcast broadcast, CancellationToken cancellationToken)
     {
+        // Stage 14: recorded before the push so a client that calls
+        // WorldHub.GetRecentEvents() concurrently with this broadcast
+        // never sees a version older than what's about to be (or was
+        // just) pushed live.
+        recentEvents.Add(broadcast);
+
         await hubContext.Clients.All.SendAsync(WorldHubContract.EventOccurredMethod, broadcast, cancellationToken).ConfigureAwait(false);
 
         var entities = activeSimulation.CurrentWorld?.Entities ?? [];

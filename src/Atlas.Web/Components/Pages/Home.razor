@@ -146,6 +146,20 @@ else
             {
                 _entities[entity.Id] = entity;
             }
+
+            // Stage 14's version of the same fix, for the live event
+            // stream instead of entities — confirmed live on Render: a
+            // client (re)connecting to an already-running Atlas.Api saw
+            // "no events yet" indefinitely, since EventOccurredMethod
+            // only ever pushes events that happen *after* this point.
+            // Already newest-first (RecentEventBuffer's own doc comment),
+            // matching how a live EventOccurredMethod push gets added
+            // below (AddFirst) — no reordering needed either way.
+            var recentEvents = await _connection.InvokeAsync<IReadOnlyList<SimulationEventBroadcast>>(WorldHubContract.GetRecentEventsMethod);
+            foreach (var domainEvent in recentEvents)
+            {
+                _recentEvents.AddLast(domainEvent);
+            }
         }
         catch (Exception ex) when (ex is HttpRequestException or TimeoutException or OperationCanceledException)
         {

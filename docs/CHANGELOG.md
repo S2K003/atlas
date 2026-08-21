@@ -1,5 +1,59 @@
 # Changelog
 
+## Stage 14 follow-up — live-deployment bug: Live Event Stream never caught up — 2026-08-21
+
+**What changed**: First real live deployment (Render + Neon), found via
+the deployed dashboard: `/`'s "Live Event Stream" showed "No events yet"
+indefinitely, even minutes in. Diagnosed from Atlas.Api's and Atlas.Web's
+own Render logs (not guessed) — Atlas.Api's tick loop was confirmed
+rock-solid (2 durable-event-log inserts every second, no gaps), which
+narrowed it to the live-push delivery path. Root cause: `Home.razor`'s
+event stream only ever appends events pushed *after* its `HubConnection`
+starts — there was no equivalent of `GetSnapshot`'s "fetch current state
+on connect" fix (Stage 6) for the event stream, so any client that
+(re)connects to an already-running Atlas.Api — including after a Render
+free-tier restart — starts from nothing and has to wait for a brand new
+broadcastable event, which for a healthy, quiet "Normal Day" scenario is
+still true even eventually, just easy to mistake for "never happens."
+
+Fixed with the same pattern Stage 6 already established for entities: a
+new `RecentEventBuffer` (`Atlas.Api.Hubs`) — an in-memory, capacity-20,
+newest-first rolling window — that `WorldHubBroadcastHandler` appends to
+on every broadcast, and a new `WorldHub.GetRecentEvents()` RPC method
+(mirroring `GetSnapshot`) that a client invokes once on connect to
+backfill its event list before any new pushes arrive.
+
+**Key decisions**:
+- **In-memory, not backed by the durable event log.** The durable log
+  (Postgres) already receives every event via `EventLogHandler`, but
+  reading it back would mean a DB round-trip and re-deserializing
+  `PayloadJson` into a concrete event just to rebuild what
+  `WorldHubBroadcastHandler` already has in hand as a `SimulationEventBroadcast`
+  the moment it broadcasts one. Tradeoff accepted: the buffer resets on
+  every Atlas.Api restart, same as the live push stream itself already
+  did before this fix.
+- **Diagnosed with real evidence at each step, not guessed.** The
+  Render logs the user provided directly ruled out a crash loop
+  (Atlas.Api: continuous, gap-free ticking) and pointed at Atlas.Web
+  specifically (an unexplained mid-session process restart, visible only
+  in Render's own `==>` platform log lines) before any fix was written —
+  and the fix itself was verified live with a throwaway SignalR client
+  (`GetRecentEvents` returned real, correctly newest-first historical
+  events) rather than trusted from unit tests alone, since this was a
+  bug unit tests alone hadn't caught in the first place.
+
+**Verification**: full solution build clean, `dotnet format
+--verify-no-changes` clean, 204 unit (3 new: `RecentEventBufferTests`) +
+2 architecture + 8 integration tests passing. Live: ran Atlas.Api
+locally, connected a throwaway `Microsoft.AspNetCore.SignalR.Client`
+console app, confirmed `GetRecentEvents` returns real accumulated
+history in correct newest-first order.
+
+**Next**: the Atlas.Web restart itself is still unexplained (Render logs
+showed a `==> Detected a new open port` mid-session with no visible crash
+in the surrounding window) — worth a look if it recurs, but this fix
+makes it a non-issue for the event stream either way.
+
 ## Stage 14 — Cloud Deployment (in progress) — 2026-08-21
 
 **What changed**: Two parts landed and are independently verified; the

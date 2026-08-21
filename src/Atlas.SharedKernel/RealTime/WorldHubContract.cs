@@ -19,4 +19,7 @@ public static class WorldHubContract
 
     /// <summary>The hub method a client invokes (not a push) to fetch the current entity list on connect — Stage 6's fix for the "dashboard looks empty until something new happens" gap noted in Stage 5.</summary>
     public const string GetSnapshotMethod = "GetSnapshot";
+
+    /// <summary>The same fix as <see cref="GetSnapshotMethod"/>, for the live event stream — Stage 14, confirmed live on Render (a reconnecting client saw "no events yet" indefinitely).</summary>
+    public const string GetRecentEventsMethod = "GetRecentEvents";
 }

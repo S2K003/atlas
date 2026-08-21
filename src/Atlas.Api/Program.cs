@@ -93,7 +93,12 @@ builder.Services.AddSignalR();
 
 // WorldHubBroadcastHandler depends on WorldHub (an Atlas.Api type), so it
 // registers here rather than inside AddSimulationEngine — see its own
-// doc comment for why that boundary matters.
+// doc comment for why that boundary matters. RecentEventBuffer (Stage 14)
+// is shared, singleton state between WorldHubBroadcastHandler (writer)
+// and WorldHub.GetRecentEvents (reader) — a single shared instance
+// regardless of the fact WorldHubBroadcastHandler itself is registered
+// (and thus constructed) once per IDomainEventHandler<T> interface below.
+builder.Services.AddSingleton<RecentEventBuffer>();
 builder.Services.AddSingleton<IDomainEventHandler<PowerGeneratedEvent>, WorldHubBroadcastHandler>();
 builder.Services.AddSingleton<IDomainEventHandler<PowerFailureEvent>, WorldHubBroadcastHandler>();
 builder.Services.AddSingleton<IDomainEventHandler<PowerRestoredEvent>, WorldHubBroadcastHandler>();
