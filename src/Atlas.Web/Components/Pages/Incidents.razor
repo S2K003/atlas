@@ -8,8 +8,11 @@
 
 <PageTitle>ATLAS — Incidents</PageTitle>
 
-<h1>ATLAS — Incident Timeline</h1>
-<p class="connection-status">IncidentHub: @_connectionStatus | <a href="/">City view</a> | <a href="/replay">Replay</a> | <a href="/what-if">What-If</a> | <a href="/resilience">Resilience Lab</a> | <a href="/ai">AI Commander</a></p>
+<h1>Incident Timeline</h1>
+<p class="connection-status">
+    IncidentHub:
+    <span class="badge @(_connectionStatus == "connected" ? "badge-healthy" : _connectionStatus == "reconnecting..." ? "badge-warning" : "badge-critical")">@_connectionStatus</span>
+</p>
 
 @if (_incidents.Count == 0)
 {
@@ -31,11 +34,11 @@ else
         <tbody>
             @foreach (var incident in _incidents.Values.OrderByDescending(i => i.DetectedAt))
             {
-                <tr class="@(incident.Status == "Resolved" ? "resolved" : "")">
+                <tr>
                     <td>@incident.DetectedAt.ToString("T")</td>
                     <td>@incident.Title</td>
-                    <td>@incident.Severity</td>
-                    <td>@incident.Status</td>
+                    <td><span class="@StatusBadge.SeverityCssClass(incident.Severity)">@incident.Severity</span></td>
+                    <td><span class="@StatusBadge.IncidentStatusCssClass(incident.Status)">@incident.Status</span></td>
                     <td>@incident.AffectedEntities.Count</td>
                     <td>@(incident.ResolvedAt?.ToString("T") ?? "—")</td>
                 </tr>

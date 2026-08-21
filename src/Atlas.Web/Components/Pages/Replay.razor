@@ -7,8 +7,7 @@
 
 <PageTitle>ATLAS — Replay</PageTitle>
 
-<h1>ATLAS — Incident Replay</h1>
-<p class="connection-status"><a href="/">City view</a> | <a href="/incidents">Incident timeline</a> | <a href="/what-if">What-If</a> | <a href="/resilience">Resilience Lab</a> | <a href="/ai">AI Commander</a></p>
+<h1>Incident Replay</h1>
 
 @if (_loadError is not null)
 {
@@ -69,6 +68,8 @@ else
     }
     else
     {
+        <CityMap Entities="frame.Entities" />
+
         <h3>Entities</h3>
         <table class="world-table">
             <thead>
@@ -80,12 +81,12 @@ else
                 </tr>
             </thead>
             <tbody>
-                @foreach (var entity in frame.Entities.OrderBy(e => e.Name))
+                @foreach (var entity in frame.Entities.OrderBy(e => e.Name, StringComparer.Ordinal))
                 {
                     <tr>
                         <td>@entity.Name</td>
                         <td>@entity.Type</td>
-                        <td>@entity.Status</td>
+                        <td><span class="@StatusBadge.CssClass(entity.Status)">@entity.Status</span></td>
                         <td>@entity.Health.ToString("P0")</td>
                     </tr>
                 }
@@ -110,10 +111,10 @@ else
                 <tbody>
                     @foreach (var incident in frame.Incidents.OrderByDescending(i => i.DetectedAt))
                     {
-                        <tr class="@(incident.Status == "Resolved" ? "resolved" : "")">
+                        <tr>
                             <td>@incident.Title</td>
-                            <td>@incident.Severity</td>
-                            <td>@incident.Status</td>
+                            <td><span class="@StatusBadge.SeverityCssClass(incident.Severity)">@incident.Severity</span></td>
+                            <td><span class="@StatusBadge.IncidentStatusCssClass(incident.Status)">@incident.Status</span></td>
                         </tr>
                     }
                 </tbody>

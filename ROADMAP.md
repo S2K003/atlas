@@ -193,8 +193,32 @@ rescaled to seconds, matching Power Grid Failure's existing fast-demo
 pacing.
 
 ## STAGE 12 — UI Overhaul
-- [ ] Not yet started — see this stage's future CHANGELOG entry for scope
-      once defined.
+- [x] A real design system (`wwwroot/app.css`) — dark operations-console
+      palette, CSS custom properties, consistent typography/spacing,
+      replacing the untouched Blazor template defaults (no framework CSS
+      was ever loaded — just template leftovers over a bare data table)
+- [x] A shared page shell (`MainLayout.razor`) — a real header/nav bar
+      using Blazor's `NavLink` for automatic active-state highlighting,
+      replacing six pages' worth of copy-pasted inline nav links
+- [x] `CityMap.razor` — a deliberate schematic topology diagram (not
+      auto-scaled `GeoLocation` coordinates — a hand-placed layout reads
+      far better for a 6-node graph, the same choice a Kubernetes/cloud-
+      architecture dashboard makes), color-coded live by `EntityState`,
+      reused on City View, Replay, and What-If (per-branch)
+- [x] `StatusBadge` — one shared status→color mapping (entity state,
+      incident severity, incident status, intervention status) instead
+      of plain text everywhere
+- [x] All six pages restyled consistently; What-If's intervention target
+      picker widened from PowerPlant-only to every `IFailable` entity
+      type (a real functional gap Stage 11's `IFailable` generalization
+      had left behind, caught while touching this page)
+
+Verified live end-to-end: triggered Network Outage against the real
+stack and confirmed the city map's SVG rings and the entity table's
+badges both switched to critical (red) for CommsHub/Hospital/
+PaymentGateway while PowerPlant/PowerGrid/TrafficSignal stayed healthy
+(green) — the visual state genuinely tracks live simulation data, not
+static markup.
 
 ## STAGE 13 — Performance & Code Quality Pass
 - [ ] Not yet started — benchmark-driven, per CLAUDE.md's "do not promise

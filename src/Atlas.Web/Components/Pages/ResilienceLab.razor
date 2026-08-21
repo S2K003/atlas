@@ -7,11 +7,7 @@
 
 <PageTitle>ATLAS — Resilience Lab</PageTitle>
 
-<h1>ATLAS — Resilience Lab</h1>
-<p class="connection-status">
-    <a href="/">City view</a> | <a href="/incidents">Incident timeline</a> |
-    <a href="/replay">Replay</a> | <a href="/what-if">What-If</a> | <a href="/ai">AI Commander</a>
-</p>
+<h1>Resilience Lab</h1>
 
 <p>
     Every High/Critical incident publishes a <code>CommandCenterNotification</code>
@@ -72,7 +68,7 @@ else
         </thead>
         <tbody>
             <tr><td>Fault mode</td><td>@_status.FaultMode (rate @_status.FailureRate.ToString("P0"), latency @_status.Latency.TotalMilliseconds ms)</td></tr>
-            <tr><td>Circuit breaker</td><td>@_status.CircuitState (opened @_status.CircuitOpenedCount×, closed @_status.CircuitClosedCount×)</td></tr>
+            <tr><td>Circuit breaker</td><td><span class="@CircuitBadgeClass(_status.CircuitState)">@_status.CircuitState</span> (opened @_status.CircuitOpenedCount×, closed @_status.CircuitClosedCount×)</td></tr>
             <tr><td>Notifications published</td><td>@_status.NotificationsPublished</td></tr>
             <tr><td>Notifications succeeded</td><td>@_status.NotificationsSucceeded</td></tr>
             <tr><td>Duplicates skipped (idempotency)</td><td>@_status.DuplicatesSkipped</td></tr>
@@ -189,6 +185,18 @@ else
         _pollCts?.Dispose();
         return ValueTask.CompletedTask;
     }
+
+    // Polly's CircuitState enum names (Closed/Open/HalfOpen/Isolated), not
+    // EntityState/incident-status names — StatusBadge's mappings don't
+    // apply, so a small local one instead.
+    private static string CircuitBadgeClass(string circuitState) => circuitState switch
+    {
+        "Closed" => "badge badge-healthy",
+        "HalfOpen" => "badge badge-degraded",
+        "Open" => "badge badge-critical",
+        "Isolated" => "badge badge-offline",
+        _ => "badge badge-neutral",
+    };
 
     // Local mirrors of Atlas.Api's ResilienceLabApi records — same
     // reasoning as Replay/WhatIf's local DTOs: Atlas.Web has no project

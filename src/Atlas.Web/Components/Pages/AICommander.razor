@@ -8,11 +8,7 @@
 
 <PageTitle>ATLAS — AI Incident Commander</PageTitle>
 
-<h1>ATLAS — AI Incident Commander</h1>
-<p class="connection-status">
-    <a href="/">City view</a> | <a href="/incidents">Incident timeline</a> |
-    <a href="/replay">Replay</a> | <a href="/what-if">What-If</a> | <a href="/resilience">Resilience Lab</a>
-</p>
+<h1>AI Incident Commander</h1>
 
 <p>
     Ask a question about what's happening — the AI (ADR-012: a local
@@ -36,18 +32,20 @@
 @if (_analysis is not null)
 {
     <h2>Analysis</h2>
-    <table class="world-table">
-        <tbody>
-            <tr><td>Summary</td><td>@_analysis.Summary</td></tr>
-            <tr><td>Likely root cause</td><td>@_analysis.LikelyRootCause</td></tr>
-            <tr><td>Evidence</td><td><ul>@foreach (var e in _analysis.Evidence) { <li>@e</li> }</ul></td></tr>
-            <tr><td>Recommended actions</td><td><ul>@foreach (var a in _analysis.RecommendedActions) { <li>@a</li> }</ul></td></tr>
-            <tr><td>Predicted impact</td><td>@_analysis.PredictedImpact</td></tr>
-            <tr><td>Risks</td><td><ul>@foreach (var r in _analysis.Risks) { <li>@r</li> }</ul></td></tr>
-            <tr><td>Confidence</td><td>@_analysis.Confidence.ToString("P0")</td></tr>
-            <tr><td>Assumptions</td><td><ul>@foreach (var a in _analysis.Assumptions) { <li>@a</li> }</ul></td></tr>
-        </tbody>
-    </table>
+    <div class="card">
+        <table class="world-table">
+            <tbody>
+                <tr><td>Summary</td><td>@_analysis.Summary</td></tr>
+                <tr><td>Likely root cause</td><td>@_analysis.LikelyRootCause</td></tr>
+                <tr><td>Evidence</td><td><ul>@foreach (var e in _analysis.Evidence) { <li>@e</li> }</ul></td></tr>
+                <tr><td>Recommended actions</td><td><ul>@foreach (var a in _analysis.RecommendedActions) { <li>@a</li> }</ul></td></tr>
+                <tr><td>Predicted impact</td><td>@_analysis.PredictedImpact</td></tr>
+                <tr><td>Risks</td><td><ul>@foreach (var r in _analysis.Risks) { <li>@r</li> }</ul></td></tr>
+                <tr><td>Confidence</td><td><span class="@ConfidenceBadgeClass(_analysis.Confidence)">@_analysis.Confidence.ToString("P0")</span></td></tr>
+                <tr><td>Assumptions</td><td><ul>@foreach (var a in _analysis.Assumptions) { <li>@a</li> }</ul></td></tr>
+            </tbody>
+        </table>
+    </div>
 }
 
 <h2>Interventions</h2>
@@ -79,7 +77,7 @@ else
                     <td>@i.Title</td>
                     <td>@i.TargetEntityName</td>
                     <td>@i.Action</td>
-                    <td>@StatusLabel(i.Status)</td>
+                    <td><span class="@InterventionBadgeClass(i.Status)">@StatusLabel(i.Status)</span></td>
                     <td>@i.Rationale</td>
                     <td>
                         @if (i.Status == ProposedStatus)
@@ -256,6 +254,24 @@ else
         RejectedStatus => "Rejected",
         AppliedStatus => "Applied",
         _ => $"Unknown ({status})",
+    };
+
+    private static string InterventionBadgeClass(int status) => status switch
+    {
+        ProposedStatus => "badge badge-warning", // awaiting human review
+        ApprovedStatus => "badge badge-degraded", // reviewed, not yet applied
+        RejectedStatus => "badge badge-offline",
+        AppliedStatus => "badge badge-healthy",
+        _ => "badge badge-neutral",
+    };
+
+    /// <summary>Not IncidentAnalysis's own field — a purely presentational read of it (low confidence draws attention, same as a low-health entity would).</summary>
+    private static string ConfidenceBadgeClass(double confidence) => confidence switch
+    {
+        >= 0.75 => "badge badge-healthy",
+        >= 0.5 => "badge badge-degraded",
+        >= 0.25 => "badge badge-warning",
+        _ => "badge badge-critical",
     };
 
     private sealed record InterventionDto(

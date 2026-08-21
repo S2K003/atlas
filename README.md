@@ -13,7 +13,7 @@ simulation and local/test infra only.
 
 ## Status
 
-Stages 0–11 done: repository setup, a basic API + EF Core/Postgres, the
+Stages 0–12 done: repository setup, a basic API + EF Core/Postgres, the
 simulation engine, a live SignalR dashboard, the scenario system, failure
 propagation (a dependency graph, cascading failures, deterministic
 incident detection), observability (real .NET Aspire orchestration,
@@ -30,12 +30,15 @@ handling demonstrated against controllable, injectable failure in
 **local** Ollama model with typed tools (inspect entities, read the
 dependency graph, run what-ifs, check incident history), structured
 output, and a human approval gate before any intervention it proposes
-can ever take effect, in `/ai` — and expanded city content (Stage 11):
-NOVA now has six entity types (PowerPlant, PowerGrid, Hospital,
-TrafficSignal, CommsHub, PaymentGateway) across Energy, Transport,
-Communications, Healthcare, and Commerce, with a real multi-hop,
-multi-dependency city graph and 7 of 10 built-in scenarios fully modeled
-(Stages 4 and 5 are backend-only by explicit choice — see
+can ever take effect, in `/ai` — expanded city content (Stage 11): NOVA
+now has six entity types (PowerPlant, PowerGrid, Hospital, TrafficSignal,
+CommsHub, PaymentGateway) across Energy, Transport, Communications,
+Healthcare, and Commerce, with a real multi-hop, multi-dependency city
+graph and 7 of 10 built-in scenarios fully modeled — and a UI overhaul
+(Stage 12): a real dark-console design system, a shared nav shell, and a
+live SVG city topology map (color-coded by real-time entity status)
+reused across the dashboard, replay, and what-if pages (Stages 4 and 5
+are backend-only by explicit choice — see
 `docs/CHANGELOG.md`'s Stage 4 entry for why). See
 [`ROADMAP.md`](ROADMAP.md) for the stage-by-stage plan and
 [`docs/CHANGELOG.md`](docs/CHANGELOG.md) for what's landed so far.
@@ -98,13 +101,19 @@ entry in
 particular is where a real cascade-propagation bug got caught by *live*
 verification after the automated tests had already gone green, which
 is worth reading if you're wondering how much to trust "tests pass."
-`Atlas.PerformanceTests` and `Atlas.EndToEndTests` are still empty — no
-benchmarks or UI worth measuring yet (a real Playwright E2E test over
-the dashboard is a natural next addition, not done here since it needs
-a browser this environment doesn't have — though see the Stage 3/4
-changelog entries for how a throwaway Playwright script filled that gap
-manually). See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) §13 for
-the intended testing strategy.
+`Atlas.PerformanceTests` is still empty — no benchmarks worth measuring
+yet (Stage 13's job). `Atlas.EndToEndTests` isn't empty as of Stage 10 —
+it holds `AIIncidentCommanderEvalTests`, opt-in via `ATLAS_LIVE_EVAL=1`
+since it needs the full live stack (see the AI Incident Commander
+section below) — but still has no Blazor-UI E2E test (a real Playwright
+test over the dashboard is a natural next addition, not done here since
+it needs a browser this environment doesn't have — though see the
+Stage 3/4 changelog entries for how a throwaway Playwright script filled
+that gap manually, and this stage's UI verification was done the same
+way every prior stage's live-infra behavior was: `curl` against the
+real, running app, not a fast automated test). See
+[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) §13 for the intended
+testing strategy.
 
 To run the API skeleton locally:
 
@@ -123,13 +132,14 @@ dotnet run --project src/Atlas.Api    # hosts the tick loop + WorldHub (ADR-011,
 dotnet run --project src/Atlas.Web    # the dashboard, connects to Atlas.Api's hub
 ```
 
-Open `src/Atlas.Web`'s URL (see its `launchSettings.json`, typically
-`http://localhost:5300`-ish) — the entity table updates live as ticks
-arrive, click a row for the inspector panel, and the event stream lists
-recent events, including cascading changes (Stage 5) that don't have
-their own bespoke event type yet. "City view" is a plain table for now
-— `ROADMAP.md` explicitly allows a stylised placeholder here. The
-incident timeline (Stage 6) is a second page at `/incidents`.
+Open `src/Atlas.Web`'s URL (see its `launchSettings.json`; `http://localhost:5042`
+in this repo's checked-in dev settings) — a live SVG city topology map
+(Stage 12, `Components/CityMap.razor`) shows all six entities color-coded
+by real-time status with the dependency graph drawn between them, the
+entity table below it updates live as ticks arrive, click a row for the
+inspector panel, and the event stream lists recent events, including
+cascading changes (Stage 5) that don't have their own bespoke event type
+yet. The incident timeline (Stage 6) is a second page at `/incidents`.
 
 Both pages fetch current state right after connecting (`WorldHub.
 GetSnapshot()` / `IncidentHub.GetHistory()`) — opening the dashboard

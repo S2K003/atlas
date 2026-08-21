@@ -1,0 +1,107 @@
+@using Atlas.SharedKernel.RealTime
+
+@if (Entities.Count == 0)
+{
+    <p><em>No entities live yet — start a scenario first.</em></p>
+}
+else
+{
+    <div class="city-map-wrap">
+        <svg class="city-map" viewBox="0 0 100 80" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="NOVA city dependency map">
+            @foreach (var (fromType, toType) in EdgesPresent())
+            {
+                var from = Layout[fromType];
+                var to = Layout[toType];
+                <line class="city-map-edge" x1="@from.X" y1="@from.Y" x2="@to.X" y2="@to.Y" marker-end="url(#atlas-arrow)" />
+            }
+
+            <defs>
+                <marker id="atlas-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
+                    <path d="M0,0 L8,4 L0,8 Z" fill="var(--atlas-border)" />
+                </marker>
+            </defs>
+
+            @foreach (var entity in PlaceableEntities())
+            {
+                var position = Layout[entity.Type];
+                <g transform="@($"translate({position.X.ToString(System.Globalization.CultureInfo.InvariantCulture)},{position.Y.ToString(System.Globalization.CultureInfo.InvariantCulture)})")">
+                    <circle class="city-map-node-ring" r="7.5" style="stroke:@StatusColorVar(entity.Status)" />
+                    <circle class="city-map-node-body" r="6" />
+                    <text class="city-map-node-type" y="-10">@entity.Type</text>
+                    <text class="city-map-node-label" y="13">@entity.Name</text>
+                </g>
+            }
+        </svg>
+
+        <div class="city-map-legend">
+            @foreach (var status in new[] { "Healthy", "Degraded", "Warning", "Critical", "Offline", "Recovering" })
+            {
+                <span class="city-map-legend-item">
+                    <span class="city-map-legend-dot" style="background:@StatusColorVar(status)"></span>
+                    @status
+                </span>
+            }
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired]
+    public IReadOnlyList<EntitySnapshotDto> Entities { get; set; } = [];
+
+    /// <summary>
+    /// A deliberate schematic layout keyed by <see cref="ISimulatedEntity.Type"/>,
+    /// not literal <c>GeoLocation</c> coordinates — NOVA is fictional with
+    /// "no real-world geodesy requirement" (<c>GeoLocation</c>'s own doc
+    /// comment), and the small offsets <c>BuiltInScenarios</c> assigns
+    /// entities aren't designed to produce a good-looking map layout, just
+    /// to be distinct points. A hand-placed topology diagram (source on
+    /// the left, fan-out following the real dependency graph) reads far
+    /// better than auto-scaled raw coordinates would for a 6-node graph —
+    /// the same choice a Kubernetes/cloud-architecture dashboard makes.
+    /// Two entities sharing a type would currently overlap at the same
+    /// point; not a real gap yet since every built-in scenario creates
+    /// exactly one of each.
+    /// </summary>
+    private static readonly Dictionary<string, (double X, double Y)> Layout = new(StringComparer.Ordinal)
+    {
+        ["PowerPlant"] = (8, 50),
+        ["PowerGrid"] = (30, 50),
+        ["CommsHub"] = (52, 30),
+        ["TrafficSignal"] = (52, 70),
+        ["Hospital"] = (78, 20),
+        ["PaymentGateway"] = (78, 50),
+    };
+
+    /// <summary>Mirrors <c>Atlas.Modules.Scenarios.BuiltInScenarios.CityDependencies</c> at the type level — this is a display concern with no live dependency-graph feed over SignalR (yet), so it's asserted here rather than fetched.</summary>
+    private static readonly (string From, string To)[] Edges =
+    [
+        ("PowerPlant", "PowerGrid"),
+        ("PowerGrid", "CommsHub"),
+        ("PowerGrid", "TrafficSignal"),
+        ("PowerGrid", "Hospital"),
+        ("CommsHub", "Hospital"),
+        ("CommsHub", "PaymentGateway"),
+    ];
+
+    private IEnumerable<(string From, string To)> EdgesPresent()
+    {
+        var typesPresent = Entities.Select(e => e.Type).ToHashSet(StringComparer.Ordinal);
+        return Edges.Where(edge => typesPresent.Contains(edge.From) && typesPresent.Contains(edge.To));
+    }
+
+    /// <summary>Entities whose type this schematic knows how to place — an unrecognized future entity type is skipped here rather than guessing a position, not rendered as broken markup.</summary>
+    private IEnumerable<EntitySnapshotDto> PlaceableEntities() =>
+        Entities.Where(e => Layout.ContainsKey(e.Type)).OrderBy(e => e.Type, StringComparer.Ordinal);
+
+    private static string StatusColorVar(string status) => status switch
+    {
+        "Healthy" => "var(--atlas-healthy)",
+        "Degraded" => "var(--atlas-degraded)",
+        "Warning" => "var(--atlas-warning)",
+        "Critical" => "var(--atlas-critical)",
+        "Offline" => "var(--atlas-offline)",
+        "Recovering" => "var(--atlas-recovering)",
+        _ => "var(--atlas-text-muted)",
+    };
+}

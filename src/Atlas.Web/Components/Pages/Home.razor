@@ -8,8 +8,13 @@
 
 <PageTitle>ATLAS</PageTitle>
 
-<h1>ATLAS — NOVA City View</h1>
-<p class="connection-status">WorldHub: @_connectionStatus | <a href="/incidents">Incident timeline</a> | <a href="/replay">Replay</a> | <a href="/what-if">What-If</a> | <a href="/resilience">Resilience Lab</a> | <a href="/ai">AI Commander</a></p>
+<h1>NOVA City View</h1>
+<p class="connection-status">
+    WorldHub:
+    <span class="badge @(_connectionStatus == "connected" ? "badge-healthy" : _connectionStatus == "reconnecting..." ? "badge-warning" : "badge-critical")">@_connectionStatus</span>
+</p>
+
+<CityMap Entities="LiveEntities" />
 
 <h2>Entities</h2>
 @if (_entities.Count == 0)
@@ -29,12 +34,12 @@ else
             </tr>
         </thead>
         <tbody>
-            @foreach (var entity in _entities.Values.OrderBy(e => e.Name))
+            @foreach (var entity in LiveEntities.OrderBy(e => e.Name, StringComparer.Ordinal))
             {
                 <tr class="@(_selected?.Id == entity.Id ? "selected" : "")" @onclick="() => _selected = entity">
                     <td>@entity.Name</td>
                     <td>@entity.Type</td>
-                    <td>@entity.Status</td>
+                    <td><span class="@StatusBadge.CssClass(entity.Status)">@entity.Status</span></td>
                     <td>@entity.Health.ToString("P0")</td>
                     <td>@entity.UpdatedAt.ToString("T")</td>
                 </tr>
@@ -46,20 +51,22 @@ else
 @if (_selected is not null)
 {
     <h2>Entity Inspector</h2>
-    <dl>
-        <dt>Id</dt>
-        <dd>@_selected.Id</dd>
-        <dt>Type</dt>
-        <dd>@_selected.Type</dd>
-        <dt>Name</dt>
-        <dd>@_selected.Name</dd>
-        <dt>Status</dt>
-        <dd>@_selected.Status</dd>
-        <dt>Health</dt>
-        <dd>@_selected.Health.ToString("P0")</dd>
-        <dt>Last updated</dt>
-        <dd>@_selected.UpdatedAt</dd>
-    </dl>
+    <div class="card">
+        <dl>
+            <dt>Id</dt>
+            <dd><code>@_selected.Id</code></dd>
+            <dt>Type</dt>
+            <dd>@_selected.Type</dd>
+            <dt>Name</dt>
+            <dd>@_selected.Name</dd>
+            <dt>Status</dt>
+            <dd><span class="@StatusBadge.CssClass(_selected.Status)">@_selected.Status</span></dd>
+            <dt>Health</dt>
+            <dd>@_selected.Health.ToString("P0")</dd>
+            <dt>Last updated</dt>
+            <dd>@_selected.UpdatedAt</dd>
+        </dl>
+    </div>
 }
 
 <h2>Live Event Stream</h2>
@@ -69,12 +76,14 @@ else
 }
 else
 {
-    <ul class="event-stream">
-        @foreach (var domainEvent in _recentEvents)
-        {
-            <li>@domainEvent.Timestamp.ToString("T") — @domainEvent.Message</li>
-        }
-    </ul>
+    <div class="card">
+        <ul class="event-stream">
+            @foreach (var domainEvent in _recentEvents)
+            {
+                <li>@domainEvent.Timestamp.ToString("T") — @domainEvent.Message</li>
+            }
+        </ul>
+    </div>
 }
 
 @code {
@@ -85,6 +94,8 @@ else
     private readonly Dictionary<Guid, EntitySnapshotDto> _entities = [];
     private readonly LinkedList<SimulationEventBroadcast> _recentEvents = new();
     private EntitySnapshotDto? _selected;
+
+    private IReadOnlyList<EntitySnapshotDto> LiveEntities => [.. _entities.Values];
 
     protected override async Task OnInitializedAsync()
     {

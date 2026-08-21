@@ -10,8 +10,11 @@
 
 <PageTitle>ATLAS — What-If</PageTitle>
 
-<h1>ATLAS — What-If Comparison</h1>
-<p class="connection-status">WorldHub: @_connectionStatus | <a href="/">City view</a> | <a href="/replay">Replay</a> | <a href="/resilience">Resilience Lab</a> | <a href="/ai">AI Commander</a></p>
+<h1>What-If Comparison</h1>
+<p class="connection-status">
+    WorldHub:
+    <span class="badge @(_connectionStatus == "connected" ? "badge-healthy" : _connectionStatus == "reconnecting..." ? "badge-warning" : "badge-critical")">@_connectionStatus</span>
+</p>
 
 @if (_loadError is not null)
 {
@@ -27,19 +30,20 @@ else
 {
     <p>
         "Do Nothing" is always compared as the baseline. Add one
-        intervention to compare against it — only <code>PowerPlant</code>
-        entities support scheduled actions today
-        (<code>SimulationWorld.ApplyScheduledEvent</code>), so that's all
-        that's selectable here.
+        intervention to compare against it — any <code>IFailable</code>
+        entity can be targeted directly since Stage 11 generalized
+        <code>SimulationWorld.ApplyScheduledEvent</code> beyond just
+        <code>PowerPlant</code> (<code>PowerGrid</code>/<code>Hospital</code>
+        still only ever react to cascades, so they're not selectable here).
     </p>
 
     <div class="replay-controls">
         <label>
             Target:
             <select @bind="_targetEntityName">
-                @foreach (var entity in LiveEntities.Where(e => e.Type == "PowerPlant"))
+                @foreach (var entity in LiveEntities.Where(e => FailableTypes.Contains(e.Type)))
                 {
-                    <option value="@entity.Name">@entity.Name (@entity.Status)</option>
+                    <option value="@entity.Name">@entity.Name (@entity.Type, @entity.Status)</option>
                 }
             </select>
         </label>
@@ -93,6 +97,7 @@ else
             var frame = _frameIndex < branch.Frames.Count ? branch.Frames[_frameIndex] : branch.Frames[^1];
             <div class="what-if-column">
                 <h3>@branch.Label</h3>
+                <CityMap Entities="frame.Entities" />
                 <table class="world-table">
                     <thead>
                         <tr>
@@ -102,11 +107,11 @@ else
                         </tr>
                     </thead>
                     <tbody>
-                        @foreach (var entity in frame.Entities.OrderBy(e => e.Name))
+                        @foreach (var entity in frame.Entities.OrderBy(e => e.Name, StringComparer.Ordinal))
                         {
                             <tr>
                                 <td>@entity.Name</td>
-                                <td>@entity.Status</td>
+                                <td><span class="@StatusBadge.CssClass(entity.Status)">@entity.Status</span></td>
                                 <td>@entity.Health.ToString("P0")</td>
                             </tr>
                         }
@@ -123,6 +128,13 @@ else
     private readonly Dictionary<Guid, EntitySnapshotDto> _entities = [];
     private IReadOnlyList<EntitySnapshotDto> LiveEntities => [.. _entities.Values];
     private string? _loadError;
+
+    // Mirrors Atlas.Modules.Simulation's IFailable implementers
+    // (PowerPlant, CommsHub, TrafficSignal, PaymentGateway) — a display
+    // concern with no live "is this entity IFailable" flag over SignalR
+    // (EntitySnapshotDto doesn't carry capability info), so asserted here
+    // the same way CityMap.razor asserts its type-to-position layout.
+    private static readonly HashSet<string> FailableTypes = new(StringComparer.Ordinal) { "PowerPlant", "CommsHub", "TrafficSignal", "PaymentGateway" };
 
     private string _targetEntityName = "";
     private string _action = "Recover";
@@ -172,7 +184,7 @@ else
                 _entities[entity.Id] = entity;
             }
 
-            _targetEntityName = _entities.Values.FirstOrDefault(e => e.Type == "PowerPlant")?.Name ?? "";
+            _targetEntityName = _entities.Values.FirstOrDefault(e => FailableTypes.Contains(e.Type))?.Name ?? "";
         }
         catch (Exception ex) when (ex is HttpRequestException or TimeoutException or OperationCanceledException)
         {
@@ -190,11 +202,13 @@ else
     /// <summary>
     /// "Recover" is a UI-level convenience over Atlas.Api's raw
     /// intervention list: recovering an entity is genuinely a two-step
-    /// action (BeginRecovery, then CompleteRecovery — PowerPlant's own
-    /// lifecycle, mirrored by the built-in Heatwave scenario) — a user
-    /// exploring "what if we recovered it" wants the entity recovered,
-    /// not left stuck in Recovering forever because only the first half
-    /// was sent. "Fail" has no such multi-step requirement.
+    /// action (BeginRecovery, then CompleteRecovery — every IFailable
+    /// entity's lifecycle since Stage 11, mirrored by the built-in
+    /// Heatwave/Network Outage/Major Traffic Accident/Payment Network
+    /// Failure scenarios) — a user exploring "what if we recovered it"
+    /// wants the entity recovered, not left stuck in Recovering forever
+    /// because only the first half was sent. "Fail" has no such
+    /// multi-step requirement.
     /// </summary>
     private IReadOnlyList<WhatIfInterventionRequestDto> BuildInterventions() => _action switch
     {

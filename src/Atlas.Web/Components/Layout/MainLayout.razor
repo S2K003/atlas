@@ -1,6 +1,25 @@
-﻿@inherits LayoutComponentBase
+@inherits LayoutComponentBase
 
-@Body
+<div class="atlas-shell">
+    <header class="atlas-topbar">
+        <div class="atlas-brand">
+            <span class="atlas-brand-mark">ATLAS</span>
+            <span class="atlas-brand-sub">NOVA City Operations</span>
+        </div>
+        <nav class="atlas-nav">
+            <NavLink href="/" Match="NavLinkMatch.All">City View</NavLink>
+            <NavLink href="/incidents">Incidents</NavLink>
+            <NavLink href="/replay">Replay</NavLink>
+            <NavLink href="/what-if">What-If</NavLink>
+            <NavLink href="/resilience">Resilience Lab</NavLink>
+            <NavLink href="/ai">AI Commander</NavLink>
+        </nav>
+    </header>
+
+    <main class="atlas-main">
+        @Body
+    </main>
+</div>
 
 <div id="blazor-error-ui" data-nosnippet>
     An unhandled error has occurred.

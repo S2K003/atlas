@@ -1,5 +1,89 @@
 # Changelog
 
+## Stage 12 — UI Overhaul — 2026-08-21
+
+**What changed**: `Atlas.Web` had never actually been styled — no CSS
+framework was ever loaded (just Blazor template leftovers: Bootstrap
+validation-class rules referencing undefined `--bs-*` variables, an
+unstyled `<table>`), and the six live pages each carried their own
+copy-pasted inline navigation links. Replaced that wholesale: a real
+dark operations-console design system (`wwwroot/app.css` — CSS custom
+properties for color/spacing/type, a shared `.card`/`.badge`/`.btn`
+vocabulary), a proper page shell (`MainLayout.razor` — a header and a
+`NavLink`-based nav bar with automatic active-state highlighting,
+replacing every page's duplicated inline links), and the single biggest
+visual addition: `CityMap.razor`, a live SVG topology diagram of NOVA's
+six entities, color-coded by real-time `EntityState`, reused on City
+View, Replay (per historical frame), and What-If (per branch, side by
+side).
+
+**Key decisions**:
+- **The city map is a deliberate schematic layout keyed by entity
+  *type*, not literal `GeoLocation` coordinates.** `EntitySnapshotDto`
+  (what actually streams over SignalR) never carried `Location` — adding
+  it would have meant touching `EntityStateChangedEvent`, the durable
+  event-log JSON, `ReplayTimelineBuilder`, and every one of six entity
+  classes' event-construction code, for coordinates that
+  `BuiltInScenarios` assigns as small distinguishing offsets, not a
+  layout actually designed to look good on a map (`GeoLocation`'s own
+  doc comment: "no real-world geodesy requirement" — NOVA is fictional).
+  A hand-placed topology diagram (source on the left, fan-out following
+  the real dependency graph) reads better than auto-scaled raw
+  coordinates would for a 6-node graph anyway — the same choice a
+  Kubernetes or cloud-architecture dashboard makes. The dependency edges
+  it draws mirror `BuiltInScenarios.CityDependencies` at the type level,
+  asserted in the component rather than fetched — no live
+  dependency-graph feed exists over SignalR (a real future addition, not
+  needed to make this stage's map correct for the built-in scenarios,
+  which is what it needs to be).
+- **`StatusBadge` is one shared static class, not per-page duplication**
+  — separate mappings for `EntityState` (also used by `CityMap`'s own
+  inline-style color lookup, kept separate since SVG needs a CSS custom
+  property reference, not a class name), incident severity (a distinct
+  scale from `EntityState` — they only coincide at "Critical"), incident
+  workflow status (open statuses read as attention-needed, closed ones
+  as settled), plus two page-local mappings (`ResilienceLab`'s Polly
+  `CircuitState`, `AICommander`'s `InterventionStatus`) that don't fit
+  the shared vocabulary.
+- **What-If's intervention target picker was quietly still PowerPlant-only**
+  — a real functional gap left over from Stage 11's `IFailable`
+  generalization (`CommsHub`/`TrafficSignal`/`PaymentGateway` all became
+  directly failable, but the UI that lets a human pick a target for a
+  what-if intervention never got told). Caught and fixed while touching
+  this page for styling, not a separate pass — widened to every
+  `IFailable` type, with the same "no live capability flag over SignalR"
+  reasoning `CityMap` already established for its own type-keyed layout.
+
+**Why**: Direct user request ("extremely improve the UI"), the second of
+the four-part push agreed after Stage 11 (content → **UI** →
+performance/code quality → cloud deployment).
+
+**Verification**:
+- `dotnet build -p:TreatWarningsAsErrors=true` — 0 warnings, 0 errors
+  (both `Atlas.Web` alone after each page and the full solution).
+- `dotnet format --verify-no-changes` — clean.
+- `dotnet test` — **199/199 passing** (unchanged — this stage touched
+  only `Atlas.Web`, which has no dedicated unit test project; its
+  correctness was verified live instead, matching every prior stage's
+  "browser/HTTP-facing behavior is verified live" precedent).
+- **Live, end-to-end, against the real stack**: confirmed via `curl`
+  against the server-prerendered HTML that the design system loads, the
+  shared nav's active-link highlighting works, and the city map renders
+  all 6 entities with all 6 dependency edges. Triggered "Network Outage"
+  and confirmed both the city map's SVG ring colors *and* the entity
+  table's badges switched to critical (red) for CommsHub/Hospital/
+  PaymentGateway while PowerPlant/PowerGrid/TrafficSignal stayed healthy
+  (green) — the visual state genuinely tracks live simulation data, not
+  static markup. Confirmed What-If's target picker now lists all four
+  `IFailable` entity types. Spot-checked Incidents' severity/status
+  badges render with real, varied data (a live mix of critical/degraded/
+  healthy/warning after the trigger).
+- Cleaned up: stopped both apps, `docker compose down`, removed scratch
+  files.
+
+**Next**: Stage 13 (Performance & Code Quality Pass) — benchmark-driven,
+per `CLAUDE.md`'s "do not promise before benchmarking" rule.
+
 ## Stage 11 — Expanded City Content — 2026-08-21
 
 **What changed**: NOVA grows from the original three-entity vertical
