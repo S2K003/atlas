@@ -1,0 +1,342 @@
+@page "/what-if"
+@rendermode InteractiveServer
+@implements IAsyncDisposable
+@using System.Net.Http.Json
+@using Atlas.SharedKernel.RealTime
+@using Microsoft.AspNetCore.SignalR.Client
+@inject IConfiguration Configuration
+@inject IHttpClientFactory HttpClientFactory
+@inject ILogger<WhatIf> Logger
+
+<PageTitle>ATLAS — What-If</PageTitle>
+
+<h1>ATLAS — What-If Comparison</h1>
+<p class="connection-status">WorldHub: @_connectionStatus | <a href="/">City view</a> | <a href="/replay">Replay</a> | <a href="/resilience">Resilience Lab</a> | <a href="/ai">AI Commander</a></p>
+
+@if (_loadError is not null)
+{
+    <p><em>@_loadError</em></p>
+}
+
+<h2>Set up a branch</h2>
+@if (LiveEntities.Count == 0)
+{
+    <p><em>No entities live yet — start a scenario first.</em></p>
+}
+else
+{
+    <p>
+        "Do Nothing" is always compared as the baseline. Add one
+        intervention to compare against it — only <code>PowerPlant</code>
+        entities support scheduled actions today
+        (<code>SimulationWorld.ApplyScheduledEvent</code>), so that's all
+        that's selectable here.
+    </p>
+
+    <div class="replay-controls">
+        <label>
+            Target:
+            <select @bind="_targetEntityName">
+                @foreach (var entity in LiveEntities.Where(e => e.Type == "PowerPlant"))
+                {
+                    <option value="@entity.Name">@entity.Name (@entity.Status)</option>
+                }
+            </select>
+        </label>
+        <label>
+            Action:
+            <select @bind="_action">
+                <option value="Fail">Fail</option>
+                <option value="Recover">Recover</option>
+            </select>
+        </label>
+        <label>
+            Delay (ticks from now): <input type="number" min="0" max="50" @bind="_delayTicks" style="width:4rem" />
+        </label>
+        <label>
+            Run forward (ticks): <input type="number" min="1" max="200" @bind="_tickCount" style="width:4rem" />
+        </label>
+        <button @onclick="RunComparisonAsync" disabled="@_isComparing">@(_isComparing ? "Comparing..." : "Compare")</button>
+    </div>
+    @if (_compareError is not null)
+    {
+        <p><em>@_compareError</em></p>
+    }
+}
+
+@if (_comparison is not null)
+{
+    var maxFrame = _comparison.Branches.Max(b => b.Frames.Count) - 1;
+
+    <h2>Comparison</h2>
+
+    <div class="replay-controls">
+        <button @onclick="StepBack" disabled="@(_frameIndex == 0)">⏮ Step back</button>
+        <button @onclick="TogglePlay">@(_isPlaying ? "⏸ Pause" : "▶ Play")</button>
+        <button @onclick="StepForward" disabled="@(_frameIndex >= maxFrame)">Step forward ⏭</button>
+        <label>
+            Speed:
+            <select @bind="_speedMultiplier">
+                <option value="1">1x</option>
+                <option value="2">2x</option>
+                <option value="4">4x</option>
+            </select>
+        </label>
+        <span>Tick @(_frameIndex + 1) / @(maxFrame + 1)</span>
+    </div>
+
+    <input type="range" min="0" max="@maxFrame" @bind="_frameIndex" @bind:event="oninput" class="replay-scrubber" />
+
+    <div class="what-if-columns">
+        @foreach (var branch in _comparison.Branches)
+        {
+            var frame = _frameIndex < branch.Frames.Count ? branch.Frames[_frameIndex] : branch.Frames[^1];
+            <div class="what-if-column">
+                <h3>@branch.Label</h3>
+                <table class="world-table">
+                    <thead>
+                        <tr>
+                            <th>Name</th>
+                            <th>Status</th>
+                            <th>Health</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var entity in frame.Entities.OrderBy(e => e.Name))
+                        {
+                            <tr>
+                                <td>@entity.Name</td>
+                                <td>@entity.Status</td>
+                                <td>@entity.Health.ToString("P0")</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </div>
+}
+
+@code {
+    private HubConnection? _connection;
+    private string _connectionStatus = "connecting...";
+    private readonly Dictionary<Guid, EntitySnapshotDto> _entities = [];
+    private IReadOnlyList<EntitySnapshotDto> LiveEntities => [.. _entities.Values];
+    private string? _loadError;
+
+    private string _targetEntityName = "";
+    private string _action = "Recover";
+    private int _delayTicks;
+    private int _tickCount = 20;
+    private bool _isComparing;
+    private string? _compareError;
+
+    private WhatIfComparisonResult? _comparison;
+    private int _frameIndex;
+    private bool _isPlaying;
+    private int _speedMultiplier = 1;
+    private CancellationTokenSource? _playbackCts;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var apiBaseUrl = Configuration["AtlasApi:BaseUrl"]
+            ?? throw new InvalidOperationException("Missing configuration 'AtlasApi:BaseUrl' — see appsettings.Development.json.");
+
+        _connection = new HubConnectionBuilder()
+            .WithUrl($"{apiBaseUrl}{WorldHubContract.HubRoute}")
+            .WithAutomaticReconnect()
+            .Build();
+
+        _connection.On<IReadOnlyList<EntitySnapshotDto>>(WorldHubContract.WorldSnapshotMethod, snapshot =>
+        {
+            foreach (var entity in snapshot)
+            {
+                _entities[entity.Id] = entity;
+            }
+
+            return InvokeAsync(StateHasChanged);
+        });
+
+        _connection.Reconnecting += _ => SetStatus("reconnecting...");
+        _connection.Reconnected += _ => SetStatus("connected");
+        _connection.Closed += _ => SetStatus("disconnected");
+
+        try
+        {
+            await _connection.StartAsync();
+            _connectionStatus = "connected";
+
+            var snapshot = await _connection.InvokeAsync<IReadOnlyList<EntitySnapshotDto>>(WorldHubContract.GetSnapshotMethod);
+            foreach (var entity in snapshot)
+            {
+                _entities[entity.Id] = entity;
+            }
+
+            _targetEntityName = _entities.Values.FirstOrDefault(e => e.Type == "PowerPlant")?.Name ?? "";
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TimeoutException or OperationCanceledException)
+        {
+            _loadError = "Failed to connect — is Atlas.Api running?";
+            Logger.LogWarning(ex, "Failed to connect to {HubRoute}", WorldHubContract.HubRoute);
+        }
+    }
+
+    private Task SetStatus(string status)
+    {
+        _connectionStatus = status;
+        return InvokeAsync(StateHasChanged);
+    }
+
+    /// <summary>
+    /// "Recover" is a UI-level convenience over Atlas.Api's raw
+    /// intervention list: recovering an entity is genuinely a two-step
+    /// action (BeginRecovery, then CompleteRecovery — PowerPlant's own
+    /// lifecycle, mirrored by the built-in Heatwave scenario) — a user
+    /// exploring "what if we recovered it" wants the entity recovered,
+    /// not left stuck in Recovering forever because only the first half
+    /// was sent. "Fail" has no such multi-step requirement.
+    /// </summary>
+    private IReadOnlyList<WhatIfInterventionRequestDto> BuildInterventions() => _action switch
+    {
+        "Recover" =>
+        [
+            new WhatIfInterventionRequestDto(_targetEntityName, "BeginRecovery", TimeSpan.FromSeconds(_delayTicks)),
+            new WhatIfInterventionRequestDto(_targetEntityName, "CompleteRecovery", TimeSpan.FromSeconds(_delayTicks + 1)),
+        ],
+        _ => [new WhatIfInterventionRequestDto(_targetEntityName, _action, TimeSpan.FromSeconds(_delayTicks))],
+    };
+
+    private async Task RunComparisonAsync()
+    {
+        StopPlayback();
+        _compareError = null;
+        _isComparing = true;
+
+        try
+        {
+            var request = new WhatIfCompareRequestDto(
+                [
+                    new WhatIfBranchRequestDto("Do Nothing", []),
+                    new WhatIfBranchRequestDto($"{_action} {_targetEntityName} (+{_delayTicks} ticks)", BuildInterventions()),
+                ],
+                _tickCount);
+
+            var client = HttpClientFactory.CreateClient("AtlasApi");
+            var response = await client.PostAsJsonAsync("/api/what-if/compare", request);
+
+            if (!response.IsSuccessStatusCode)
+            {
+                _compareError = $"Compare failed ({(int)response.StatusCode}): {await response.Content.ReadAsStringAsync()}";
+                return;
+            }
+
+            _comparison = await response.Content.ReadFromJsonAsync<WhatIfComparisonResult>();
+            _frameIndex = 0;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TimeoutException or OperationCanceledException)
+        {
+            _compareError = "Failed to reach Atlas.Api.";
+            Logger.LogWarning(ex, "Failed to POST /api/what-if/compare");
+        }
+        finally
+        {
+            _isComparing = false;
+        }
+    }
+
+    private void StepBack()
+    {
+        StopPlayback();
+        if (_frameIndex > 0)
+        {
+            _frameIndex--;
+        }
+    }
+
+    private void StepForward()
+    {
+        StopPlayback();
+        if (_comparison is not null && _frameIndex < _comparison.Branches.Max(b => b.Frames.Count) - 1)
+        {
+            _frameIndex++;
+        }
+    }
+
+    private void TogglePlay()
+    {
+        if (_isPlaying)
+        {
+            StopPlayback();
+        }
+        else
+        {
+            StartPlayback();
+        }
+    }
+
+    private void StartPlayback()
+    {
+        if (_comparison is null)
+        {
+            return;
+        }
+
+        _isPlaying = true;
+        _playbackCts = new CancellationTokenSource();
+        _ = PlaybackLoopAsync(_playbackCts.Token);
+    }
+
+    private void StopPlayback()
+    {
+        _isPlaying = false;
+        _playbackCts?.Cancel();
+        _playbackCts?.Dispose();
+        _playbackCts = null;
+    }
+
+    // Same client-side-only scrubbing design as Replay.razor — see its
+    // doc comment. Here it's shared across every branch's frame array at
+    // once, rather than a single run's.
+    private async Task PlaybackLoopAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            while (!cancellationToken.IsCancellationRequested)
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(500.0 / _speedMultiplier), cancellationToken).ConfigureAwait(false);
+
+                var maxFrame = _comparison?.Branches.Max(b => b.Frames.Count) - 1 ?? 0;
+                if (_frameIndex >= maxFrame)
+                {
+                    _isPlaying = false;
+                    await InvokeAsync(StateHasChanged);
+                    return;
+                }
+
+                _frameIndex++;
+                await InvokeAsync(StateHasChanged);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Expected on Pause/Stop/dispose — not an error.
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        StopPlayback();
+        if (_connection is not null)
+        {
+            await _connection.DisposeAsync();
+        }
+    }
+
+    // Local mirrors of Atlas.Api's WhatIfApi request records — Atlas.Web
+    // deliberately has no project reference to Atlas.Api or any backend
+    // module (same boundary as every other page's DTOs), so it can't
+    // reuse those types directly; these match their JSON shape exactly.
+    private sealed record WhatIfInterventionRequestDto(string TargetEntityName, string Action, TimeSpan RelativeDelay);
+    private sealed record WhatIfBranchRequestDto(string Label, IReadOnlyList<WhatIfInterventionRequestDto> Interventions);
+    private sealed record WhatIfCompareRequestDto(IReadOnlyList<WhatIfBranchRequestDto> Branches, int TickCount);
+}

@@ -1,0 +1,109 @@
+@page "/incidents"
+@rendermode InteractiveServer
+@implements IAsyncDisposable
+@using Atlas.SharedKernel.RealTime
+@using Microsoft.AspNetCore.SignalR.Client
+@inject IConfiguration Configuration
+@inject ILogger<Incidents> Logger
+
+<PageTitle>ATLAS — Incidents</PageTitle>
+
+<h1>ATLAS — Incident Timeline</h1>
+<p class="connection-status">IncidentHub: @_connectionStatus | <a href="/">City view</a> | <a href="/replay">Replay</a> | <a href="/what-if">What-If</a> | <a href="/resilience">Resilience Lab</a> | <a href="/ai">AI Commander</a></p>
+
+@if (_incidents.Count == 0)
+{
+    <p><em>No incidents detected yet.</em></p>
+}
+else
+{
+    <table class="world-table">
+        <thead>
+            <tr>
+                <th>Detected</th>
+                <th>Title</th>
+                <th>Severity</th>
+                <th>Status</th>
+                <th>Affected entities</th>
+                <th>Resolved</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var incident in _incidents.Values.OrderByDescending(i => i.DetectedAt))
+            {
+                <tr class="@(incident.Status == "Resolved" ? "resolved" : "")">
+                    <td>@incident.DetectedAt.ToString("T")</td>
+                    <td>@incident.Title</td>
+                    <td>@incident.Severity</td>
+                    <td>@incident.Status</td>
+                    <td>@incident.AffectedEntities.Count</td>
+                    <td>@(incident.ResolvedAt?.ToString("T") ?? "—")</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+
+@code {
+    private HubConnection? _connection;
+    private string _connectionStatus = "connecting...";
+    private readonly Dictionary<Guid, IncidentBroadcast> _incidents = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        var apiBaseUrl = Configuration["AtlasApi:BaseUrl"]
+            ?? throw new InvalidOperationException("Missing configuration 'AtlasApi:BaseUrl' — see appsettings.Development.json.");
+
+        _connection = new HubConnectionBuilder()
+            .WithUrl($"{apiBaseUrl}{IncidentHubContract.HubRoute}")
+            .WithAutomaticReconnect()
+            .Build();
+
+        _connection.On<IncidentBroadcast>(IncidentHubContract.IncidentDetectedMethod, incident =>
+        {
+            _incidents[incident.IncidentId] = incident;
+            return InvokeAsync(StateHasChanged);
+        });
+
+        _connection.On<IncidentBroadcast>(IncidentHubContract.IncidentResolvedMethod, incident =>
+        {
+            _incidents[incident.IncidentId] = incident;
+            return InvokeAsync(StateHasChanged);
+        });
+
+        _connection.Reconnecting += _ => SetStatus("reconnecting...");
+        _connection.Reconnected += _ => SetStatus("connected");
+        _connection.Closed += _ => SetStatus("disconnected");
+
+        try
+        {
+            await _connection.StartAsync();
+            _connectionStatus = "connected";
+
+            var history = await _connection.InvokeAsync<IReadOnlyList<IncidentBroadcast>>(IncidentHubContract.GetHistoryMethod);
+            foreach (var incident in history)
+            {
+                _incidents[incident.IncidentId] = incident;
+            }
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TimeoutException or OperationCanceledException)
+        {
+            _connectionStatus = "failed to connect — is Atlas.Api running?";
+            Logger.LogWarning(ex, "Failed to connect to {HubRoute}", IncidentHubContract.HubRoute);
+        }
+    }
+
+    private Task SetStatus(string status)
+    {
+        _connectionStatus = status;
+        return InvokeAsync(StateHasChanged);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_connection is not null)
+        {
+            await _connection.DisposeAsync();
+        }
+    }
+}

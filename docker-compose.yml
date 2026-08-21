@@ -1,0 +1,48 @@
+# Local development infrastructure. Postgres since Stage 1; RabbitMQ
+# joins at Stage 9 (Resilience Lab, ADR-006) — Redis is still deferred,
+# nothing has needed it yet (docs/ARCHITECTURE.md §2).
+#
+# This is a stopgap for local dev until Atlas.AppHost becomes a real
+# .NET Aspire AppHost (ADR-008) — see src/Atlas.AppHost/README.md. (It
+# already is one, as of Stage 6 — this file stays for anyone who'd
+# rather run `docker compose up -d` than the Aspire CLI.)
+#
+# Usage: docker compose up -d
+# Matches the connection strings in src/Atlas.Api/appsettings.Development.json.
+
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: atlas
+      POSTGRES_PASSWORD: atlas_dev
+      POSTGRES_DB: atlas
+    ports:
+      - "5432:5432"
+    volumes:
+      - atlas-postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U atlas"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  rabbitmq:
+    image: rabbitmq:4-management
+    environment:
+      RABBITMQ_DEFAULT_USER: atlas
+      RABBITMQ_DEFAULT_PASS: atlas_dev
+    ports:
+      - "5672:5672"   # AMQP
+      - "15672:15672" # management UI — http://localhost:15672
+    volumes:
+      - atlas-rabbitmq-data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  atlas-postgres-data:
+  atlas-rabbitmq-data:

@@ -1,0 +1,25 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Atlas.Api/Atlas.Api.csproj" />
+    <Project Path="src/Atlas.AppHost/Atlas.AppHost.csproj" />
+    <Project Path="src/Atlas.Modules.AI/Atlas.Modules.AI.csproj" />
+    <Project Path="src/Atlas.Modules.Analytics/Atlas.Modules.Analytics.csproj" />
+    <Project Path="src/Atlas.Modules.Incidents/Atlas.Modules.Incidents.csproj" />
+    <Project Path="src/Atlas.Modules.Interventions/Atlas.Modules.Interventions.csproj" />
+    <Project Path="src/Atlas.Modules.Knowledge/Atlas.Modules.Knowledge.csproj" />
+    <Project Path="src/Atlas.Modules.Observability/Atlas.Modules.Observability.csproj" />
+    <Project Path="src/Atlas.Modules.Scenarios/Atlas.Modules.Scenarios.csproj" />
+    <Project Path="src/Atlas.Modules.Simulation/Atlas.Modules.Simulation.csproj" />
+    <Project Path="src/Atlas.ServiceDefaults/Atlas.ServiceDefaults.csproj" />
+    <Project Path="src/Atlas.SharedKernel/Atlas.SharedKernel.csproj" />
+    <Project Path="src/Atlas.Web/Atlas.Web.csproj" />
+    <Project Path="src/Atlas.Workers/Atlas.Workers.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Atlas.ArchitectureTests/Atlas.ArchitectureTests.csproj" />
+    <Project Path="tests/Atlas.EndToEndTests/Atlas.EndToEndTests.csproj" />
+    <Project Path="tests/Atlas.IntegrationTests/Atlas.IntegrationTests.csproj" />
+    <Project Path="tests/Atlas.PerformanceTests/Atlas.PerformanceTests.csproj" />
+    <Project Path="tests/Atlas.UnitTests/Atlas.UnitTests.csproj" />
+  </Folder>
+</Solution>

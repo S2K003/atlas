@@ -1,0 +1,271 @@
+@page "/replay"
+@rendermode InteractiveServer
+@implements IAsyncDisposable
+@using Atlas.SharedKernel.RealTime
+@inject IHttpClientFactory HttpClientFactory
+@inject ILogger<Replay> Logger
+
+<PageTitle>ATLAS — Replay</PageTitle>
+
+<h1>ATLAS — Incident Replay</h1>
+<p class="connection-status"><a href="/">City view</a> | <a href="/incidents">Incident timeline</a> | <a href="/what-if">What-If</a> | <a href="/resilience">Resilience Lab</a> | <a href="/ai">AI Commander</a></p>
+
+@if (_loadError is not null)
+{
+    <p><em>@_loadError</em></p>
+}
+
+<h2>Runs</h2>
+@if (_runs is null)
+{
+    <p><em>Loading...</em></p>
+}
+else if (_runs.Count == 0)
+{
+    <p><em>No runs logged yet — start a scenario and let it tick a few times, then come back.</em></p>
+}
+else
+{
+    <select @onchange="OnRunSelected">
+        <option value="">-- select a run --</option>
+        @foreach (var run in _runs)
+        {
+            <option value="@run.RunId" selected="@(run.RunId == _selectedRunId)">
+                @run.ScenarioName — @run.StartedAt.ToString("g") (@run.TickCount ticks)
+            </option>
+        }
+    </select>
+}
+
+@if (_timeline is not null)
+{
+    var frame = _timeline.Frames.Count == 0 ? null : _timeline.Frames[_frameIndex];
+
+    <h2>@_timeline.ScenarioName</h2>
+
+    <div class="replay-controls">
+        <button @onclick="StepBack" disabled="@(_frameIndex == 0)">⏮ Step back</button>
+        <button @onclick="TogglePlay">@(_isPlaying ? "⏸ Pause" : "▶ Play")</button>
+        <button @onclick="StepForward" disabled="@(_frameIndex >= _timeline.Frames.Count - 1)">Step forward ⏭</button>
+        <label>
+            Speed:
+            <select @bind="_speedMultiplier">
+                <option value="1">1x</option>
+                <option value="2">2x</option>
+                <option value="4">4x</option>
+            </select>
+        </label>
+        @if (frame is not null)
+        {
+            <span>Tick @frame.Tick / @_timeline.Frames.Count — @frame.Timestamp.ToString("T")</span>
+        }
+    </div>
+
+    <input type="range" min="0" max="@(Math.Max(0, _timeline.Frames.Count - 1))" @bind="_frameIndex" @bind:event="oninput" class="replay-scrubber" />
+
+    @if (frame is null)
+    {
+        <p><em>This run has no ticks yet.</em></p>
+    }
+    else
+    {
+        <h3>Entities</h3>
+        <table class="world-table">
+            <thead>
+                <tr>
+                    <th>Name</th>
+                    <th>Type</th>
+                    <th>Status</th>
+                    <th>Health</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var entity in frame.Entities.OrderBy(e => e.Name))
+                {
+                    <tr>
+                        <td>@entity.Name</td>
+                        <td>@entity.Type</td>
+                        <td>@entity.Status</td>
+                        <td>@entity.Health.ToString("P0")</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+
+        <h3>Incidents</h3>
+        @if (frame.Incidents.Count == 0)
+        {
+            <p><em>None yet at this point in the run.</em></p>
+        }
+        else
+        {
+            <table class="world-table">
+                <thead>
+                    <tr>
+                        <th>Title</th>
+                        <th>Severity</th>
+                        <th>Status</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var incident in frame.Incidents.OrderByDescending(i => i.DetectedAt))
+                    {
+                        <tr class="@(incident.Status == "Resolved" ? "resolved" : "")">
+                            <td>@incident.Title</td>
+                            <td>@incident.Severity</td>
+                            <td>@incident.Status</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+    }
+}
+
+@code {
+    private IReadOnlyList<ReplayRunSummary>? _runs;
+    private Guid? _selectedRunId;
+    private ReplayTimeline? _timeline;
+    private int _frameIndex;
+    private bool _isPlaying;
+    private int _speedMultiplier = 1;
+    private string? _loadError;
+    private CancellationTokenSource? _playbackCts;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var client = HttpClientFactory.CreateClient("AtlasApi");
+            _runs = await client.GetFromJsonAsync<IReadOnlyList<ReplayRunSummary>>("/api/replay/runs") ?? [];
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TimeoutException or OperationCanceledException)
+        {
+            _loadError = "Failed to load runs — is Atlas.Api running?";
+            Logger.LogWarning(ex, "Failed to load /api/replay/runs");
+        }
+    }
+
+    private async Task OnRunSelected(ChangeEventArgs args)
+    {
+        StopPlayback();
+
+        if (args.Value is not string { Length: > 0 } value || !Guid.TryParse(value, out var runId))
+        {
+            _selectedRunId = null;
+            _timeline = null;
+            return;
+        }
+
+        _selectedRunId = runId;
+        _frameIndex = 0;
+
+        try
+        {
+            var client = HttpClientFactory.CreateClient("AtlasApi");
+            _timeline = await client.GetFromJsonAsync<ReplayTimeline>($"/api/replay/runs/{runId}/timeline");
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TimeoutException or OperationCanceledException)
+        {
+            _loadError = "Failed to load this run's timeline — is Atlas.Api running?";
+            Logger.LogWarning(ex, "Failed to load /api/replay/runs/{RunId}/timeline", runId);
+        }
+    }
+
+    private void StepBack()
+    {
+        StopPlayback();
+        if (_frameIndex > 0)
+        {
+            _frameIndex--;
+        }
+    }
+
+    private void StepForward()
+    {
+        StopPlayback();
+        if (_timeline is not null && _frameIndex < _timeline.Frames.Count - 1)
+        {
+            _frameIndex++;
+        }
+    }
+
+    private void TogglePlay()
+    {
+        if (_isPlaying)
+        {
+            StopPlayback();
+        }
+        else
+        {
+            StartPlayback();
+        }
+    }
+
+    private void StartPlayback()
+    {
+        if (_timeline is null || _timeline.Frames.Count == 0)
+        {
+            return;
+        }
+
+        _isPlaying = true;
+        _playbackCts = new CancellationTokenSource();
+        _ = PlaybackLoopAsync(_playbackCts.Token);
+    }
+
+    private void StopPlayback()
+    {
+        _isPlaying = false;
+        _playbackCts?.Cancel();
+        _playbackCts?.Dispose();
+        _playbackCts = null;
+    }
+
+    /// <summary>
+    /// The whole "play/pause/variable speed" experience is client-state-only —
+    /// the server already sent the entire timeline (<see cref="ReplayTimeline"/>'s
+    /// doc comment explains why prefetching the whole run is the simpler
+    /// design here), so playback is just a delay loop advancing an index
+    /// into an array already in memory. No SignalR, no per-frame server
+    /// round trip, no server-side "replay session" state machine to keep
+    /// in sync with a client.
+    ///
+    /// A <see cref="Task.Delay(TimeSpan, CancellationToken)"/> loop, not a
+    /// <see cref="PeriodicTimer"/> — deliberately, so <see cref="_speedMultiplier"/>
+    /// changed mid-playback (the speed <c>&lt;select&gt;</c> is live during
+    /// Play) takes effect on the very next frame instead of only after a
+    /// Pause/Play cycle, which a <c>PeriodicTimer</c>'s fixed-at-construction
+    /// interval wouldn't allow.
+    /// </summary>
+    private async Task PlaybackLoopAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            while (!cancellationToken.IsCancellationRequested)
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(500.0 / _speedMultiplier), cancellationToken).ConfigureAwait(false);
+
+                if (_timeline is null || _frameIndex >= _timeline.Frames.Count - 1)
+                {
+                    _isPlaying = false;
+                    await InvokeAsync(StateHasChanged);
+                    return;
+                }
+
+                _frameIndex++;
+                await InvokeAsync(StateHasChanged);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Expected on Pause/Stop/dispose — not an error.
+        }
+    }
+
+    public ValueTask DisposeAsync()
+    {
+        StopPlayback();
+        return ValueTask.CompletedTask;
+    }
+}

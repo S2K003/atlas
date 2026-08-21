@@ -1,0 +1,211 @@
+@page "/resilience"
+@rendermode InteractiveServer
+@implements IAsyncDisposable
+@using System.Net.Http.Json
+@inject IHttpClientFactory HttpClientFactory
+@inject ILogger<ResilienceLab> Logger
+
+<PageTitle>ATLAS — Resilience Lab</PageTitle>
+
+<h1>ATLAS — Resilience Lab</h1>
+<p class="connection-status">
+    <a href="/">City view</a> | <a href="/incidents">Incident timeline</a> |
+    <a href="/replay">Replay</a> | <a href="/what-if">What-If</a> | <a href="/ai">AI Commander</a>
+</p>
+
+<p>
+    Every High/Critical incident publishes a <code>CommandCenterNotification</code>
+    through a real RabbitMQ broker (not the in-process mediator every
+    other page uses) — this page controls the simulated failure the
+    consumer sees, and shows the resilience patterns (retry, circuit
+    breaker, bulkhead, backpressure, idempotency, fallback, DLQ)
+    reacting to it live.
+</p>
+
+@if (_loadError is not null)
+{
+    <p><em>@_loadError</em></p>
+}
+
+<h2>Failure injection</h2>
+<div class="replay-controls">
+    <label>
+        Mode:
+        <select @bind="_faultMode">
+            <option value="None">None</option>
+            <option value="Exception">Exception (dependency failure)</option>
+            <option value="Timeout">Timeout (call hangs)</option>
+            <option value="Latency">Latency only</option>
+        </select>
+    </label>
+    <label>
+        Failure rate: <input type="number" min="0" max="1" step="0.1" @bind="_failureRate" style="width:4rem" />
+    </label>
+    <label>
+        Latency (ms): <input type="number" min="0" max="10000" @bind="_latencyMs" style="width:5rem" />
+    </label>
+    <button @onclick="ApplyFaultAsync">Apply</button>
+</div>
+
+<h2>Trigger a notification</h2>
+<div class="replay-controls">
+    <button @onclick="() => TriggerAsync(reuseLastId: false)">Trigger new incident</button>
+    <button @onclick="() => TriggerAsync(reuseLastId: true)" disabled="@(_lastIncidentId is null)">
+        Repeat last incident (@(_lastIncidentId?.ToString()[..8] ?? "none yet")) — tests idempotency
+    </button>
+</div>
+@if (_triggerMessage is not null)
+{
+    <p><em>@_triggerMessage</em></p>
+}
+
+<h2>Live status</h2>
+@if (_status is null)
+{
+    <p><em>Loading...</em></p>
+}
+else
+{
+    <table class="world-table">
+        <thead>
+            <tr><th>Metric</th><th>Value</th></tr>
+        </thead>
+        <tbody>
+            <tr><td>Fault mode</td><td>@_status.FaultMode (rate @_status.FailureRate.ToString("P0"), latency @_status.Latency.TotalMilliseconds ms)</td></tr>
+            <tr><td>Circuit breaker</td><td>@_status.CircuitState (opened @_status.CircuitOpenedCount×, closed @_status.CircuitClosedCount×)</td></tr>
+            <tr><td>Notifications published</td><td>@_status.NotificationsPublished</td></tr>
+            <tr><td>Notifications succeeded</td><td>@_status.NotificationsSucceeded</td></tr>
+            <tr><td>Duplicates skipped (idempotency)</td><td>@_status.DuplicatesSkipped</td></tr>
+            <tr><td>Fallbacks triggered (circuit open)</td><td>@_status.FallbacksTriggered</td></tr>
+        </tbody>
+    </table>
+    <p class="connection-status">
+        In flight / failed-and-retrying = Published − Succeeded − Fallbacks (not yet acked, or still retrying — check
+        <a href="http://localhost:15672" target="_blank">the RabbitMQ management UI</a> for live queue depth and the
+        <code>command-center-notifications_error</code> queue for anything that exhausted retries).
+    </p>
+}
+
+@code {
+    private string _faultMode = "None";
+    private double _failureRate = 1.0;
+    private int _latencyMs;
+    private string? _loadError;
+    private string? _triggerMessage;
+    private Guid? _lastIncidentId;
+    private ResilienceStatusResponseDto? _status;
+    private CancellationTokenSource? _pollCts;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await RefreshStatusAsync();
+        _pollCts = new CancellationTokenSource();
+        _ = PollStatusLoopAsync(_pollCts.Token);
+    }
+
+    private async Task PollStatusLoopAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            while (!cancellationToken.IsCancellationRequested)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(1), cancellationToken).ConfigureAwait(false);
+                await RefreshStatusAsync();
+                await InvokeAsync(StateHasChanged);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Expected on dispose.
+        }
+    }
+
+    private async Task RefreshStatusAsync()
+    {
+        try
+        {
+            var client = HttpClientFactory.CreateClient("AtlasApi");
+            _status = await client.GetFromJsonAsync<ResilienceStatusResponseDto>("/api/resilience/status");
+            _loadError = null;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TimeoutException or OperationCanceledException)
+        {
+            _loadError = "Failed to reach Atlas.Api.";
+            Logger.LogWarning(ex, "Failed to load /api/resilience/status");
+        }
+    }
+
+    private async Task ApplyFaultAsync()
+    {
+        try
+        {
+            var client = HttpClientFactory.CreateClient("AtlasApi");
+            var response = await client.PostAsJsonAsync(
+                "/api/resilience/fault",
+                new ResilienceFaultRequestDto(_faultMode, _failureRate, TimeSpan.FromMilliseconds(_latencyMs)));
+
+            _triggerMessage = response.IsSuccessStatusCode
+                ? $"Fault mode set to {_faultMode}."
+                : $"Failed to set fault mode: {await response.Content.ReadAsStringAsync()}";
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TimeoutException or OperationCanceledException)
+        {
+            _triggerMessage = "Failed to reach Atlas.Api.";
+            Logger.LogWarning(ex, "Failed to POST /api/resilience/fault");
+        }
+    }
+
+    private async Task TriggerAsync(bool reuseLastId)
+    {
+        try
+        {
+            var client = HttpClientFactory.CreateClient("AtlasApi");
+            var request = reuseLastId && _lastIncidentId is { } id
+                ? new TriggerNotificationRequestDto(id, null, null)
+                : new TriggerNotificationRequestDto(null, null, null);
+
+            var response = await client.PostAsJsonAsync("/api/resilience/trigger", request);
+            if (!response.IsSuccessStatusCode)
+            {
+                _triggerMessage = $"Trigger failed: {await response.Content.ReadAsStringAsync()}";
+                return;
+            }
+
+            var result = await response.Content.ReadFromJsonAsync<TriggerResultDto>();
+            _lastIncidentId = result?.IncidentId;
+            _triggerMessage = $"Published notification for incident {result?.IncidentId}.";
+            await RefreshStatusAsync();
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TimeoutException or OperationCanceledException)
+        {
+            _triggerMessage = "Failed to reach Atlas.Api.";
+            Logger.LogWarning(ex, "Failed to POST /api/resilience/trigger");
+        }
+    }
+
+    public ValueTask DisposeAsync()
+    {
+        _pollCts?.Cancel();
+        _pollCts?.Dispose();
+        return ValueTask.CompletedTask;
+    }
+
+    // Local mirrors of Atlas.Api's ResilienceLabApi records — same
+    // reasoning as Replay/WhatIf's local DTOs: Atlas.Web has no project
+    // reference to Atlas.Api.
+    private sealed record ResilienceFaultRequestDto(string Mode, double FailureRate, TimeSpan Latency);
+    private sealed record TriggerNotificationRequestDto(Guid? IncidentId, string? Title, string? Severity);
+    private sealed record TriggerResultDto(Guid IncidentId);
+
+    private sealed record ResilienceStatusResponseDto(
+        string FaultMode,
+        double FailureRate,
+        TimeSpan Latency,
+        long NotificationsPublished,
+        long NotificationsSucceeded,
+        long DuplicatesSkipped,
+        long FallbacksTriggered,
+        string CircuitState,
+        long CircuitOpenedCount,
+        long CircuitClosedCount);
+}

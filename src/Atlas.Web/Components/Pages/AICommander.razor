@@ -1,0 +1,266 @@
+@page "/ai"
+@rendermode InteractiveServer
+@implements IAsyncDisposable
+@using System.Net.Http.Json
+@inject IConfiguration Configuration
+@inject IHttpClientFactory HttpClientFactory
+@inject ILogger<AICommander> Logger
+
+<PageTitle>ATLAS — AI Incident Commander</PageTitle>
+
+<h1>ATLAS — AI Incident Commander</h1>
+<p class="connection-status">
+    <a href="/">City view</a> | <a href="/incidents">Incident timeline</a> |
+    <a href="/replay">Replay</a> | <a href="/what-if">What-If</a> | <a href="/resilience">Resilience Lab</a>
+</p>
+
+<p>
+    Ask a question about what's happening — the AI (ADR-012: a local
+    Ollama model, not a cloud API) calls the same tools a human would use
+    (inspect entities, check the dependency graph, run what-ifs) before
+    answering, and its answer is structured, not free text. It can
+    <strong>propose</strong> an intervention below, but only a human
+    approving it here makes anything actually happen (ADR-007).
+</p>
+
+<h2>Ask</h2>
+<div class="replay-controls">
+    <input type="text" @bind="_question" @bind:event="oninput" placeholder="e.g. What's the status of the power grid?" style="width:32rem" />
+    <button @onclick="AskAsync" disabled="@(_isAsking || string.IsNullOrWhiteSpace(_question))">@(_isAsking ? "Thinking..." : "Ask")</button>
+</div>
+@if (_askError is not null)
+{
+    <p><em>@_askError</em></p>
+}
+
+@if (_analysis is not null)
+{
+    <h2>Analysis</h2>
+    <table class="world-table">
+        <tbody>
+            <tr><td>Summary</td><td>@_analysis.Summary</td></tr>
+            <tr><td>Likely root cause</td><td>@_analysis.LikelyRootCause</td></tr>
+            <tr><td>Evidence</td><td><ul>@foreach (var e in _analysis.Evidence) { <li>@e</li> }</ul></td></tr>
+            <tr><td>Recommended actions</td><td><ul>@foreach (var a in _analysis.RecommendedActions) { <li>@a</li> }</ul></td></tr>
+            <tr><td>Predicted impact</td><td>@_analysis.PredictedImpact</td></tr>
+            <tr><td>Risks</td><td><ul>@foreach (var r in _analysis.Risks) { <li>@r</li> }</ul></td></tr>
+            <tr><td>Confidence</td><td>@_analysis.Confidence.ToString("P0")</td></tr>
+            <tr><td>Assumptions</td><td><ul>@foreach (var a in _analysis.Assumptions) { <li>@a</li> }</ul></td></tr>
+        </tbody>
+    </table>
+}
+
+<h2>Interventions</h2>
+<p><em>Every proposal ever made this run, not just ones still awaiting review — Approve/Reject/Apply only appear for a row in the status they apply to.</em></p>
+<div class="replay-controls">
+    <label>Reviewer name: <input type="text" @bind="_reviewedBy" style="width:10rem" /></label>
+    <button @onclick="RefreshInterventionsAsync">Refresh</button>
+</div>
+@if (_interventionsError is not null)
+{
+    <p><em>@_interventionsError</em></p>
+}
+@if (_interventions.Count == 0)
+{
+    <p><em>No interventions proposed yet — ask the AI something that leads it to propose one.</em></p>
+}
+else
+{
+    <table class="world-table">
+        <thead>
+            <tr>
+                <th>Title</th><th>Target</th><th>Action</th><th>Status</th><th>Rationale</th><th>Actions</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var i in _interventions)
+            {
+                <tr>
+                    <td>@i.Title</td>
+                    <td>@i.TargetEntityName</td>
+                    <td>@i.Action</td>
+                    <td>@StatusLabel(i.Status)</td>
+                    <td>@i.Rationale</td>
+                    <td>
+                        @if (i.Status == ProposedStatus)
+                        {
+                            <button @onclick="() => ApproveAsync(i.Id)">Approve</button>
+                            <button @onclick="() => RejectAsync(i.Id)">Reject</button>
+                        }
+                        else if (i.Status == ApprovedStatus)
+                        {
+                            <button @onclick="() => ApplyAsync(i.Id)">Apply</button>
+                        }
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+
+@code {
+    private string _question = "";
+    private bool _isAsking;
+    private string? _askError;
+    private IncidentAnalysisDto? _analysis;
+
+    private string _reviewedBy = "Operator";
+    private List<InterventionDto> _interventions = [];
+    private string? _interventionsError;
+    private CancellationTokenSource? _pollCts;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await RefreshInterventionsAsync();
+        _pollCts = new CancellationTokenSource();
+        _ = PollInterventionsLoopAsync(_pollCts.Token);
+    }
+
+    private async Task PollInterventionsLoopAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            while (!cancellationToken.IsCancellationRequested)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(3), cancellationToken).ConfigureAwait(false);
+                await RefreshInterventionsAsync();
+                await InvokeAsync(StateHasChanged);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Expected on dispose.
+        }
+    }
+
+    private async Task AskAsync()
+    {
+        _askError = null;
+        _isAsking = true;
+
+        try
+        {
+            // Deliberately not HttpClientFactory's shared "AtlasApi"
+            // client: Atlas.ServiceDefaults wraps every factory client in
+            // a standard resilience handler whose default total-request
+            // timeout (30s) is tuned for a normal API call, not a local
+            // model working through several sequential tool-calling round
+            // trips — confirmed live to take over 5 minutes for a longer
+            // investigate-then-propose chain on modest hardware (the AI
+            // evaluation harness's own timeout had to be raised the same
+            // way — see AIIncidentCommanderEvalTests.cs's CreateClient).
+            // A plain HttpClient with its own generous timeout sidesteps
+            // that shared pipeline for just this one call rather than
+            // loosening it (and every other page's fail-fast behavior)
+            // for everyone.
+            var baseUrl = Configuration["AtlasApi:BaseUrl"]
+                ?? throw new InvalidOperationException("Missing configuration 'AtlasApi:BaseUrl' — see appsettings.Development.json.");
+            using var client = new HttpClient { BaseAddress = new Uri(baseUrl), Timeout = TimeSpan.FromMinutes(10) };
+            var response = await client.PostAsJsonAsync("/api/ai/ask", new AskRequestDto(_question));
+
+            if (!response.IsSuccessStatusCode)
+            {
+                _askError = $"Ask failed ({(int)response.StatusCode}): {await response.Content.ReadAsStringAsync()}";
+                return;
+            }
+
+            _analysis = await response.Content.ReadFromJsonAsync<IncidentAnalysisDto>();
+            await RefreshInterventionsAsync(); // a proposed intervention, if any, should show up immediately
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TimeoutException or OperationCanceledException)
+        {
+            _askError = "Failed to reach Atlas.Api (or the model timed out).";
+            Logger.LogWarning(ex, "Failed to POST /api/ai/ask");
+        }
+        finally
+        {
+            _isAsking = false;
+        }
+    }
+
+    private async Task RefreshInterventionsAsync()
+    {
+        try
+        {
+            var client = HttpClientFactory.CreateClient("AtlasApi");
+            _interventions = await client.GetFromJsonAsync<List<InterventionDto>>("/api/interventions") ?? [];
+            _interventionsError = null;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TimeoutException or OperationCanceledException)
+        {
+            _interventionsError = "Failed to reach Atlas.Api.";
+            Logger.LogWarning(ex, "Failed to load /api/interventions");
+        }
+    }
+
+    private async Task ApproveAsync(Guid id)
+    {
+        var client = HttpClientFactory.CreateClient("AtlasApi");
+        await client.PostAsJsonAsync($"/api/interventions/{id}/approve", new ApproveRequestDto(_reviewedBy));
+        await RefreshInterventionsAsync();
+    }
+
+    private async Task RejectAsync(Guid id)
+    {
+        var client = HttpClientFactory.CreateClient("AtlasApi");
+        await client.PostAsJsonAsync($"/api/interventions/{id}/reject", new RejectRequestDto(_reviewedBy, "Rejected from the dashboard."));
+        await RefreshInterventionsAsync();
+    }
+
+    private async Task ApplyAsync(Guid id)
+    {
+        var client = HttpClientFactory.CreateClient("AtlasApi");
+        await client.PostAsync($"/api/interventions/{id}/apply", null);
+        await RefreshInterventionsAsync();
+    }
+
+    public ValueTask DisposeAsync()
+    {
+        _pollCts?.Cancel();
+        _pollCts?.Dispose();
+        return ValueTask.CompletedTask;
+    }
+
+    // Local mirrors of Atlas.Api's AIApi/InterventionsApi records — same
+    // reasoning as every other page's DTOs (WhatIf.razor's doc comment):
+    // Atlas.Web has no project reference to Atlas.Api or any backend module.
+    private sealed record AskRequestDto(string Question);
+
+    private sealed record IncidentAnalysisDto(
+        string Summary,
+        string LikelyRootCause,
+        IReadOnlyList<string> Evidence,
+        IReadOnlyList<string> RecommendedActions,
+        string PredictedImpact,
+        IReadOnlyList<string> Risks,
+        double Confidence,
+        IReadOnlyList<string> Assumptions);
+
+    // Status serializes as InterventionStatus's numeric ordinal
+    // (System.Text.Json's default enum behavior across the whole app,
+    // confirmed live — not a string), so this must be int, not string:
+    // deserializing a JSON number into a string property throws. Caught
+    // via the AI evaluation harness before this ever shipped — see
+    // AIIncidentCommanderEvalTests.cs's IncidentDto/InterventionDto for
+    // the same fix, and its comment for the full enum ordering
+    // (Proposed, Approved, Rejected, Applied).
+    private const int ProposedStatus = 0;
+    private const int ApprovedStatus = 1;
+    private const int RejectedStatus = 2;
+    private const int AppliedStatus = 3;
+
+    private static string StatusLabel(int status) => status switch
+    {
+        ProposedStatus => "Proposed",
+        ApprovedStatus => "Approved",
+        RejectedStatus => "Rejected",
+        AppliedStatus => "Applied",
+        _ => $"Unknown ({status})",
+    };
+
+    private sealed record InterventionDto(
+        Guid Id, string Title, string TargetEntityName, string Action, int Status, string Rationale);
+
+    private sealed record ApproveRequestDto(string ReviewedBy);
+    private sealed record RejectRequestDto(string ReviewedBy, string Reason);
+}

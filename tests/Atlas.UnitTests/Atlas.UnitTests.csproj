@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="coverlet.collector" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Atlas.SharedKernel\Atlas.SharedKernel.csproj" />
+    <ProjectReference Include="..\..\src\Atlas.Modules.Simulation\Atlas.Modules.Simulation.csproj" />
+    <ProjectReference Include="..\..\src\Atlas.Modules.Scenarios\Atlas.Modules.Scenarios.csproj" />
+    <ProjectReference Include="..\..\src\Atlas.Modules.Incidents\Atlas.Modules.Incidents.csproj" />
+    <ProjectReference Include="..\..\src\Atlas.Modules.Interventions\Atlas.Modules.Interventions.csproj" />
+    <ProjectReference Include="..\..\src\Atlas.Modules.Observability\Atlas.Modules.Observability.csproj" />
+    <ProjectReference Include="..\..\src\Atlas.Modules.Analytics\Atlas.Modules.Analytics.csproj" />
+    <ProjectReference Include="..\..\src\Atlas.Modules.AI\Atlas.Modules.AI.csproj" />
+    <ProjectReference Include="..\..\src\Atlas.Modules.Knowledge\Atlas.Modules.Knowledge.csproj" />
+    <ProjectReference Include="..\..\src\Atlas.Api\Atlas.Api.csproj" />
+  </ItemGroup>
+
+</Project>

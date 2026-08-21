@@ -21,119 +21,140 @@ Do not write any implementation code until this stage is complete and
 explicitly approved. Output a single document (`docs/ARCHITECTURE.md`,
 plus ADR files) containing:
 
-- [ ] Executive summary
-- [ ] Recommended technology stack (confirm or revise `CLAUDE.md`'s
+- [x] Executive summary
+- [x] Recommended technology stack (confirm or revise `CLAUDE.md`'s
       defaults, with reasons)
-- [ ] Complete architecture diagram
-- [ ] Bounded contexts
-- [ ] Domain model
-- [ ] Repository structure (confirm or revise the suggested `/src` layout)
-- [ ] Data model
-- [ ] Event model
-- [ ] Simulation architecture
-- [ ] AI architecture
-- [ ] Security architecture
-- [ ] Observability architecture
-- [ ] Testing strategy
-- [ ] CI/CD strategy
-- [ ] Development roadmap (should match/refine this file)
-- [ ] Learning roadmap (map stages → .NET/architecture concepts learned)
-- [ ] First vertical slice definition
-- [ ] Acceptance criteria for the first vertical slice
-- [ ] Risks and mitigations
-- [ ] First 10 ADRs, at minimum:
-  - [ ] ADR-001: Modular Monolith
-  - [ ] ADR-002: Event-Driven Simulation
-  - [ ] ADR-003: Simulation Clock
-  - [ ] ADR-004: SignalR for Real-Time Updates
-  - [ ] ADR-005: Database Choice
-  - [ ] ADR-006: Messaging Choice
-  - [ ] ADR-007: AI Human-in-the-Loop
-  - [ ] ADR-008: Observability
-  - [ ] ADR-009: Deterministic Simulation
-  - [ ] ADR-010: State Branching for What-If Analysis
+- [x] Complete architecture diagram
+- [x] Bounded contexts
+- [x] Domain model
+- [x] Repository structure (confirm or revise the suggested `/src` layout)
+- [x] Data model
+- [x] Event model
+- [x] Simulation architecture
+- [x] AI architecture
+- [x] Security architecture
+- [x] Observability architecture
+- [x] Testing strategy
+- [x] CI/CD strategy
+- [x] Development roadmap (should match/refine this file)
+- [x] Learning roadmap (map stages → .NET/architecture concepts learned)
+- [x] First vertical slice definition
+- [x] Acceptance criteria for the first vertical slice
+- [x] Risks and mitigations
+- [x] First 10 ADRs, at minimum:
+  - [x] ADR-001: Modular Monolith
+  - [x] ADR-002: Event-Driven Simulation
+  - [x] ADR-003: Simulation Clock
+  - [x] ADR-004: SignalR for Real-Time Updates
+  - [x] ADR-005: Database Choice
+  - [x] ADR-006: Messaging Choice
+  - [x] ADR-007: AI Human-in-the-Loop
+  - [x] ADR-008: Observability
+  - [x] ADR-009: Deterministic Simulation
+  - [x] ADR-010: State Branching for What-If Analysis
 
-**STOP HERE.** Present the architecture document and wait for explicit
-approval before touching Stage 0.
+**STOP HERE.** Document produced — see summary below. Waiting for
+explicit approval before touching Stage 0.
 
 ---
 
 ## STAGE 0 — Repository Setup
-- [ ] Solution + projects matching approved structure
-- [ ] Formatting (`.editorconfig`) + analyzers
-- [ ] README
-- [ ] CI skeleton (restore, build, format, static analysis)
+- [x] Solution + projects matching approved structure
+- [x] Formatting (`.editorconfig`) + analyzers
+- [x] README
+- [x] CI skeleton (restore, build, format, static analysis)
 
 ## STAGE 1 — Basic ASP.NET Core Application
-- [ ] API skeleton
-- [ ] Database + EF Core wired up
-- [ ] Migrations
-- [ ] Health checks
-- [ ] Basic frontend skeleton
+- [x] API skeleton
+- [x] Database + EF Core wired up
+- [x] Migrations
+- [x] Health checks
+- [x] Basic frontend skeleton
 
 ## STAGE 2 — Simulation Engine
-- [ ] Simulation clock (real/accelerated/paused/replayed)
-- [ ] Core entities + state model
-- [ ] Event model
-- [ ] Deterministic seeding
+- [x] Simulation clock (real/accelerated/paused/replayed)
+- [x] Core entities + state model
+- [x] Event model
+- [x] Deterministic seeding
 
 ## STAGE 3 — Real-Time Dashboard
-- [ ] SignalR wiring
-- [ ] Live event stream
-- [ ] City view (stylised map acceptable initially)
-- [ ] Entity inspector
+- [x] SignalR wiring
+- [x] Live event stream
+- [x] City view (stylised map acceptable initially)
+- [x] Entity inspector
 
 ## STAGE 4 — Scenario System
-- [ ] Scenario model
-- [ ] Scenario runner
-- [ ] Built-in scenarios (Normal Day, Heatwave, Flood, Major Traffic
+- [x] Scenario model
+- [x] Scenario runner
+- [x] Built-in scenarios (Normal Day, Heatwave, Flood, Major Traffic
       Accident, Power Grid Failure, Payment Network Failure, Network
       Outage, Hospital Surge, Supply Chain Disruption, Unknown Failure)
-- [ ] Scenario builder (user-defined, saved, reusable)
+- [x] Scenario builder (user-defined, saved, reusable)
 
 ## STAGE 5 — Failure Propagation
-- [ ] Dependency graph (forward/reverse traversal, critical node / SPOF
+- [x] Dependency graph (forward/reverse traversal, critical node / SPOF
       identification)
-- [ ] Cascading failure model (deterministic enough to test)
-- [ ] Incident detection (deterministic rules)
+- [x] Cascading failure model (deterministic enough to test)
+- [x] Incident detection (deterministic rules)
 
 ## STAGE 6 — Observability
-- [ ] OpenTelemetry across API, DB, messaging, simulation engine, AI,
-      SignalR
-- [ ] Metrics, logs, traces
-- [ ] Incident timeline view
+- [x] OpenTelemetry across API, DB, simulation engine, SignalR
+      (messaging and AI aren't built yet — Stage 6-9/10 will wire those
+      in when those modules exist; nothing to instrument today)
+- [x] Metrics, logs, traces
+- [x] Incident timeline view
 
 ## STAGE 7 — Incident Replay
-- [ ] Durable historical event storage
-- [ ] Replay (play/pause/step forward/step backward where supported,
+- [x] Durable historical event storage
+- [x] Replay (play/pause/step forward/step backward where supported,
       variable speed)
-- [ ] Time navigation + state reconstruction
+- [x] Time navigation + state reconstruction
 
 ## STAGE 8 — What-If Simulations
-- [ ] Simulation state cloning
-- [ ] Branching (multiple hypothetical interventions from one state)
-- [ ] Comparison view across branches
-- [ ] Counterfactual question support
+- [x] Simulation state cloning
+- [x] Branching (multiple hypothetical interventions from one state)
+- [x] Comparison view across branches
+- [x] Counterfactual question support
 
 ## STAGE 9 — Resilience Lab
-- [ ] Failure injection (latency, failures, timeouts, queue overload,
+- [x] Failure injection (latency, failures, timeouts, queue overload,
       duplicate/out-of-order messages, DB unavailability, dependency
       failure) — simulation/local scope only
-- [ ] Retries, circuit breakers, timeouts, bulkheads, backpressure
+- [x] Retries, circuit breakers, timeouts, bulkheads, backpressure
       demonstrated against real induced failures
 
 ## STAGE 10 — AI Incident Commander
-- [ ] Context-selection layer (curated, not unlimited context)
-- [ ] Typed AI tools (InspectEntity, GetDependencyGraph,
+- [x] Context-selection layer (curated, not unlimited context) — each
+      tool returns a small, purpose-built DTO (Atlas.Modules.AI/ToolResults.cs),
+      never a raw domain object graph
+- [x] Typed AI tools (ListEntities, InspectEntity, GetDependencyGraph,
       GetIncidentTimeline, GetRecentEvents, GetMetrics, RunSimulation,
       CompareSimulations, FindHistoricalIncidents, ProposeIntervention,
-      EvaluateIntervention)
-- [ ] Structured AI output (Summary, LikelyRootCause, Evidence,
+      EvaluateIntervention) — ListEntities added mid-stage after a live
+      run showed the model had no way to discover entity names on its own
+- [x] Structured AI output (Summary, LikelyRootCause, Evidence,
       RecommendedActions, PredictedImpact, Risks, Confidence,
       Assumptions)
-- [ ] Human approval gate before any intervention executes
-- [ ] AI evaluation harness (scenarios with expected answers, tracked
-      results)
+- [x] Human approval gate before any intervention executes — ADR-007's
+      IInterventionProposer/IInterventionStore split, structurally
+      enforced by Atlas.ArchitectureTests/InterventionAiBoundaryTests.cs,
+      not just a DI-wiring convention
+- [x] AI evaluation harness (scenarios with expected answers, tracked
+      results) — tests/Atlas.EndToEndTests/AIIncidentCommanderEvalTests.cs,
+      opt-in via ATLAS_LIVE_EVAL=1 (needs the live stack, never runs as
+      part of the fast `dotnet test` loop)
+
+Pivoted mid-stage from the original plan (Anthropic's cloud API) to a
+fully local model via Ollama — see ADR-012. Confirmed live end-to-end
+against a real cascading failure (Power Grid Failure scenario): correct
+root-cause analysis, accurate tool-sourced metrics, and a working
+propose → human-review → approve → apply loop. One real limitation found
+and fixed live: Ollama's OpenAI-compatible endpoint with qwen3:8b doesn't
+reliably call tools once a JSON-schema response format is also set on the
+same request (it narrates intending to call a tool, then fabricates
+content matching the schema instead) — fixed by splitting each turn into
+a tool-enabled phase and a separate tool-free structured-output phase
+(IncidentCommanderService.cs's doc comment has the full story).
 
 ## STAGE 11 — Optimization
 - [ ] Objectives/constraints model

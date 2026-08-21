@@ -1,0 +1,61 @@
+<Project>
+
+  <!--
+    Common MSBuild properties for every project in the solution.
+    Centralized here (rather than repeated per .csproj) so Stage 0's
+    "one place to change a build-wide setting" holds from day one.
+    See docs/ARCHITECTURE.md §2 and §13 for the reasoning behind
+    analyzers-on and warnings-as-errors in CI.
+  -->
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+
+    <!-- Central Package Management: package versions live in Directory.Packages.props,
+         not scattered across individual .csproj PackageReference elements. -->
+    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+
+    <!-- Built-in .NET analyzers (ship with the SDK, no NuGet package required). -->
+    <EnableNETAnalyzers>true</EnableNETAnalyzers>
+    <AnalysisLevel>latest</AnalysisLevel>
+    <AnalysisMode>Recommended</AnalysisMode>
+    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+
+    <!-- Warnings are errors only in CI (set via /p:TreatWarningsAsErrors=true in the
+         workflow), so local dev iteration isn't blocked by a stray warning while
+         the codebase is still young. Revisit once the baseline is clean. -->
+    <TreatWarningsAsErrors Condition="'$(TreatWarningsAsErrors)' == ''">false</TreatWarningsAsErrors>
+  </PropertyGroup>
+
+  <!-- Test projects: underscore_separated test method names (Should_Do_X) are
+       the idiomatic xUnit convention, not a naming-rule violation. -->
+  <PropertyGroup Condition="$(MSBuildProjectDirectory.Contains('\tests\'))">
+    <NoWarn>$(NoWarn);CA1707</NoWarn>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <!-- CA1711 flags any "I...EventHandler" interface name as if it were a
+         .NET delegate-style EventHandler — a false positive for the
+         IDomainEventHandler<T> convention (ADR-002), which is a widely used,
+         idiomatic pattern (mirrors MediatR's INotificationHandler<T>). -->
+    <!-- CA1716 flags member names that collide with VB/F# reserved words
+         (e.g. Random.Next, ISimulationClock.Resume) — irrelevant here,
+         ATLAS is a C#-only solution (CLAUDE.md), never consumed from VB. -->
+    <!-- CA1873 ("avoid potentially expensive logging") pushes toward
+         source-generated LoggerMessage delegates — same call as CA1848 in
+         .editorconfig: worth it once logging is a hot path, not for a
+         Stage 2 proof-of-pipeline handler logging a few structured fields. -->
+    <!-- CA1859 ("use concrete types for improved performance") fights the
+         project's deliberate architecture: parameters/return types are
+         interfaces (IDeterministicRandom, ISimulatedEntity, ...) on
+         purpose — ADR-009, docs/ARCHITECTURE.md §5 — for testability and
+         substitutability, not by oversight. None of this is hot-path
+         code; the abstraction is worth far more than the virtual-call
+         overhead here. -->
+    <NoWarn>$(NoWarn);CA1711;CA1716;CA1873;CA1859</NoWarn>
+  </PropertyGroup>
+
+</Project>

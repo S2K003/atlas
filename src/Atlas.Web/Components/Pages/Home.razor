@@ -1,0 +1,159 @@
+@page "/"
+@rendermode InteractiveServer
+@implements IAsyncDisposable
+@using Atlas.SharedKernel.RealTime
+@using Microsoft.AspNetCore.SignalR.Client
+@inject IConfiguration Configuration
+@inject ILogger<Home> Logger
+
+<PageTitle>ATLAS</PageTitle>
+
+<h1>ATLAS — NOVA City View</h1>
+<p class="connection-status">WorldHub: @_connectionStatus | <a href="/incidents">Incident timeline</a> | <a href="/replay">Replay</a> | <a href="/what-if">What-If</a> | <a href="/resilience">Resilience Lab</a> | <a href="/ai">AI Commander</a></p>
+
+<h2>Entities</h2>
+@if (_entities.Count == 0)
+{
+    <p><em>No entities reported yet.</em></p>
+}
+else
+{
+    <table class="world-table">
+        <thead>
+            <tr>
+                <th>Name</th>
+                <th>Type</th>
+                <th>Status</th>
+                <th>Health</th>
+                <th>Updated</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var entity in _entities.Values.OrderBy(e => e.Name))
+            {
+                <tr class="@(_selected?.Id == entity.Id ? "selected" : "")" @onclick="() => _selected = entity">
+                    <td>@entity.Name</td>
+                    <td>@entity.Type</td>
+                    <td>@entity.Status</td>
+                    <td>@entity.Health.ToString("P0")</td>
+                    <td>@entity.UpdatedAt.ToString("T")</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+
+@if (_selected is not null)
+{
+    <h2>Entity Inspector</h2>
+    <dl>
+        <dt>Id</dt>
+        <dd>@_selected.Id</dd>
+        <dt>Type</dt>
+        <dd>@_selected.Type</dd>
+        <dt>Name</dt>
+        <dd>@_selected.Name</dd>
+        <dt>Status</dt>
+        <dd>@_selected.Status</dd>
+        <dt>Health</dt>
+        <dd>@_selected.Health.ToString("P0")</dd>
+        <dt>Last updated</dt>
+        <dd>@_selected.UpdatedAt</dd>
+    </dl>
+}
+
+<h2>Live Event Stream</h2>
+@if (_recentEvents.Count == 0)
+{
+    <p><em>No events yet.</em></p>
+}
+else
+{
+    <ul class="event-stream">
+        @foreach (var domainEvent in _recentEvents)
+        {
+            <li>@domainEvent.Timestamp.ToString("T") — @domainEvent.Message</li>
+        }
+    </ul>
+}
+
+@code {
+    private const int MaxRecentEvents = 20;
+
+    private HubConnection? _connection;
+    private string _connectionStatus = "connecting...";
+    private readonly Dictionary<Guid, EntitySnapshotDto> _entities = [];
+    private readonly LinkedList<SimulationEventBroadcast> _recentEvents = new();
+    private EntitySnapshotDto? _selected;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var apiBaseUrl = Configuration["AtlasApi:BaseUrl"]
+            ?? throw new InvalidOperationException("Missing configuration 'AtlasApi:BaseUrl' — see appsettings.Development.json.");
+
+        _connection = new HubConnectionBuilder()
+            .WithUrl($"{apiBaseUrl}{WorldHubContract.HubRoute}")
+            .WithAutomaticReconnect()
+            .Build();
+
+        _connection.On<IReadOnlyList<EntitySnapshotDto>>(WorldHubContract.WorldSnapshotMethod, snapshot =>
+        {
+            foreach (var entity in snapshot)
+            {
+                _entities[entity.Id] = entity;
+            }
+
+            return InvokeAsync(StateHasChanged);
+        });
+
+        _connection.On<SimulationEventBroadcast>(WorldHubContract.EventOccurredMethod, domainEvent =>
+        {
+            _recentEvents.AddFirst(domainEvent);
+            while (_recentEvents.Count > MaxRecentEvents)
+            {
+                _recentEvents.RemoveLast();
+            }
+
+            return InvokeAsync(StateHasChanged);
+        });
+
+        _connection.Reconnecting += _ => SetStatus("reconnecting...");
+        _connection.Reconnected += _ => SetStatus("connected");
+        _connection.Closed += _ => SetStatus("disconnected");
+
+        try
+        {
+            await _connection.StartAsync();
+            _connectionStatus = "connected";
+
+            // Fetch current state instead of waiting for a future push —
+            // Stage 6's fix for the gap noted in Stage 5: a dashboard
+            // opened after a scenario already settled used to look empty
+            // until something changed again.
+            var snapshot = await _connection.InvokeAsync<IReadOnlyList<EntitySnapshotDto>>(WorldHubContract.GetSnapshotMethod);
+            foreach (var entity in snapshot)
+            {
+                _entities[entity.Id] = entity;
+            }
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TimeoutException or OperationCanceledException)
+        {
+            _connectionStatus = "failed to connect — is Atlas.Api running?";
+            Logger.LogWarning(ex, "Failed to connect to {HubRoute}", WorldHubContract.HubRoute);
+        }
+    }
+
+    private Task SetStatus(string status)
+    {
+        _connectionStatus = status;
+        return InvokeAsync(StateHasChanged);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_connection is not null)
+        {
+            await _connection.DisposeAsync();
+        }
+    }
+}

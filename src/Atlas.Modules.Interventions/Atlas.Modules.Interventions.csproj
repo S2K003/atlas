@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\Atlas.SharedKernel\Atlas.SharedKernel.csproj" />
+    <!-- docs/ARCHITECTURE.md §4's bounded-context table: "Interventions |
+         ... | Simulation (to apply effects)" — ILiveInterventionApplier. -->
+    <ProjectReference Include="..\Atlas.Modules.Simulation\Atlas.Modules.Simulation.csproj" />
+  </ItemGroup>
+
+  <PropertyGroup>
+  </PropertyGroup>
+
+</Project>
