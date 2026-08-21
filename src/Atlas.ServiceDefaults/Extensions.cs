@@ -149,19 +149,39 @@ public static class Extensions
         return builder;
     }
 
-    /// <summary>Maps /health (every registered check — modules' DB connections included) and /alive (just the "self" liveness check above). Replaces a host's own manual <c>app.MapHealthChecks("/health")</c> call — calling both would double-register the route.</summary>
+    /// <summary>
+    /// Maps /health (every registered check — modules' DB connections
+    /// included) and /alive (just the "self" liveness check above).
+    /// Replaces a host's own manual <c>app.MapHealthChecks("/health")</c>
+    /// call — calling both would double-register the route.
+    ///
+    /// /alive is mapped in every environment; /health stays
+    /// Development-only (the original .NET Aspire ServiceDefaults
+    /// template default, unchanged): its response includes each failed
+    /// dependency's exception detail (see <see cref="AddDefaultHealthChecks{TBuilder}"/>'s
+    /// registered checks — e.g. a DB connection string's host/port),
+    /// which is fine to expose to a developer hitting it locally but not
+    /// to whoever can reach an unauthenticated production endpoint.
+    /// Before Stage 14 (docs/CHANGELOG.md) that same gate also covered
+    /// /alive, which meant NEITHER endpoint existed outside Development —
+    /// fine while nothing ran anywhere else, but a real gap once
+    /// something does: a hosted platform's own health probe (Fly.io/
+    /// Railway/Render/Azure Container Apps all support one) needs a
+    /// reachable path to point at, and /alive — bare "is the process up",
+    /// no dependency detail — is exactly the endpoint meant for that.
+    /// </summary>
     public static WebApplication MapDefaultEndpoints(this WebApplication app)
     {
         ArgumentNullException.ThrowIfNull(app);
 
+        app.MapHealthChecks(AlivenessEndpointPath, new HealthCheckOptions
+        {
+            Predicate = r => r.Tags.Contains("live"),
+        });
+
         if (app.Environment.IsDevelopment())
         {
             app.MapHealthChecks(HealthEndpointPath);
-
-            app.MapHealthChecks(AlivenessEndpointPath, new HealthCheckOptions
-            {
-                Predicate = r => r.Tags.Contains("live"),
-            });
         }
 
         return app;

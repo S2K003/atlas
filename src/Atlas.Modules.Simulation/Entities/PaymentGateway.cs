@@ -16,7 +16,7 @@ namespace Atlas.Modules.Simulation.Entities;
 /// depends on PaymentGateway, so its failures stay contained (Order/Bank
 /// entities that would meaningfully react aren't modeled yet).
 /// </summary>
-public sealed class PaymentGateway : SimulatedEntity, ICascadeReactive, IFailable
+public sealed class PaymentGateway : SimulatedCityEntity, ICascadeReactive, IFailable
 {
     public const string EntityType = "PaymentGateway";
 
@@ -86,11 +86,5 @@ public sealed class PaymentGateway : SimulatedEntity, ICascadeReactive, IFailabl
         var healthyEvent = StateChangedEvent(random, EntityState.Recovering, EntityState.Healthy, now);
 
         return [recoveringEvent, healthyEvent];
-    }
-
-    private EntityStateChangedEvent StateChangedEvent(IDeterministicRandom random, EntityState previousState, EntityState newState, DateTimeOffset now)
-    {
-        var envelope = SimulationEventEnvelopeFactory.CreateRoot(random, now, "entity.state-changed", EntityType);
-        return new EntityStateChangedEvent(envelope, Id, EntityType, Name, previousState, newState, Criticality, Health);
     }
 }

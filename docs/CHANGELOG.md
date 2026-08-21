@@ -1,5 +1,164 @@
 # Changelog
 
+## Stage 14 — Cloud Deployment (in progress) — 2026-08-21
+
+**What changed**: Two parts landed and are independently verified; the
+actual "deploy to a real host and get a URL" step is still pending a
+hosting decision.
+
+*AI made conditional (ADR-013)*: renamed the AI configuration section
+from `Ollama` to `Ai` (`Ai:BaseUrl`, `Ai:Model`, new `Ai:ApiKey`) — it now
+documents that it accepts any OpenAI-compatible chat completions
+endpoint, not specifically Ollama's. `Ai:BaseUrl` has no code-level
+default and is absent outside `appsettings.Development.json`, so a
+hosted deployment starts with AI genuinely off — `AIModule.AddAIModule`
+takes an explicit `aiEnabled` flag decided once by `Atlas.Api`'s
+composition root, and when `false` a new `AIUnavailableIncidentCommanderService`
+(a deliberate, labeled stand-in, not a silent fake) throws a typed
+`AIUnavailableException`. `POST /api/ai/ask` turns that into a clear 503
+naming the exact config key to set (distinct from the existing 502 used
+when a configured model's reply fails to parse); a new
+`GET /api/ai/status` lets `Atlas.Web`'s `/ai` page show "AI isn't enabled
+here" before the operator ever types a question. Turning AI on later —
+Ollama reachable elsewhere, or a real cloud LLM's own endpoint — is a
+config-only change, exactly what ADR-012 originally promised.
+
+*Containerized*: real multi-stage Dockerfiles for `Atlas.Api` and
+`Atlas.Web` (SDK image to publish, `aspnet` runtime image to run, non-root
+`$APP_UID`, build context the repo root for Central Package Management).
+Building them surfaced two real gaps, both fixed: EF Core migrations
+(`SimulationDbContext`, `ScenariosDbContext`) now apply automatically at
+Atlas.Api startup — best-effort and non-fatal, a container has no shell
+for README's manual `dotnet ef database update` — and `/alive` (bare
+liveness) is now mapped in every environment, not just Development
+(`/health`'s full dependency detail, including exception text that can
+reveal a DB host/port, stays Development-only — a real information leak
+on an unauthenticated production endpoint otherwise). A new
+`docker-compose.full.yml` runs the entire stack — Postgres, RabbitMQ,
+both apps — as containers for local verification before trusting either
+image to a real host; `docker-compose.yml` itself is untouched, still
+dev-infrastructure-only for the normal `dotnet run` loop.
+
+**Key decisions**:
+- **Config-section rename, not a silent default change.** `Ollama:BaseUrl`
+  → `Ai:BaseUrl` is real churn (touches `appsettings.Development.json`,
+  `Program.cs`, README, ROADMAP) for what's otherwise a config-shape
+  decision — documented in ADR-013 rather than folded silently into
+  Stage 14's other changes, since it's the kind of rename that breaks an
+  untracked local override file someone might have.
+- **`AIUnavailableIncidentCommanderService` throws, not returns null/empty.**
+  A labeled stand-in that fails loudly (CLAUDE.md rule 4: no silent
+  fakes) — `AIApi` turns the specific exception into a specific status
+  code, rather than every caller needing to remember to check some
+  "is this the real service" flag before calling it.
+- **`/alive` vs `/health` split, not one endpoint for both jobs.** A
+  hosted platform's own health probe needs *something* reachable outside
+  Development; the original .NET Aspire ServiceDefaults template's
+  Development-only gate on the *detailed* endpoint was a deliberate,
+  still-correct security default, not a bug — so the fix adds the bare
+  endpoint everywhere rather than loosening the detailed one.
+- **`docker-compose.full.yml` is additive, not a replacement.** Keeps the
+  established `docker compose up -d` (Postgres/RabbitMQ only) +
+  `dotnet run` local-dev loop completely unchanged for anyone still using
+  it, while giving the new "verify the real images" workflow its own file.
+
+**Why**: CLAUDE.md's explicit Stage 14 framing — "assume AI will not be
+used in the hosted version, leave the API option blank but fillable for
+future work" — plus the practical requirement that a container has no
+interactive shell for the manual setup steps local dev could always rely
+on (migrations, environment-specific config).
+
+**Verification**: full solution build (0 warnings/errors), `dotnet format
+--verify-no-changes` clean, 201/201 unit + 2/2 architecture + 8/8
+integration tests (including new coverage: `AIModuleTests`, `AIApiTests`,
+and `ApiHostTests`' new `/alive`-outside-Development and
+`/health`-does-not-exist-outside-Development cases). Live: both Docker
+images build cleanly; `docker-compose.full.yml` brings up the entire
+stack and `/alive` returns 200, `/health` 404s outside Development,
+`/api/ai/status` reports `{"enabled":false}` with nothing configured, and
+Atlas.Web's home page renders the running city through the containerized
+Atlas.Api.
+
+**Next**: actually deploy. `docs/DEPLOYMENT.md` documents a genuinely-free
+stack verified live via web search this stage — Neon (Postgres) +
+CloudAMQP (RabbitMQ, optional) + Render (both apps) — with full concrete
+steps; Railway and Fly.io were considered and deliberately not
+recommended (both dropped their permanent free tiers since this project
+started). Requires an account on each — not something this session can
+complete unattended.
+
+## Stage 13 — Performance & Code Quality Pass — 2026-08-21
+
+**What changed**: Two independent halves, per CLAUDE.md's benchmark-driven
+rule for performance work.
+
+*Code quality*: `PowerPlant`, `PowerGrid`, `Hospital`, `CommsHub`,
+`TrafficSignal`, and `PaymentGateway` each carried an identical private
+`StateChangedEvent` helper (build an `EntityStateChangedEvent` from a
+`SimulationEventEnvelopeFactory` envelope). Extracted into a new abstract
+base class, `Atlas.Modules.Simulation.Entities.SimulatedCityEntity`
+(`SimulatedEntity` subclass), and switched all six entities to derive
+from it instead. Behavior-preservation verified two ways: the full test
+suite (199/199 unit, 2/2 architecture) still passes unchanged, and a live
+run of the Power Grid Failure scenario (`10000000-0000-0000-0000-000000000002`)
+still cascades correctly across all 6 entities end to end.
+
+*Performance*: stood up `Atlas.PerformanceTests` (previously an empty
+template project) with BenchmarkDotNet 0.15.8, `ShortRun` job config
+(2 warmup + 5 measured iterations — a dev-machine-friendly run, not a
+publication-grade one). Two benchmark classes:
+- `SimulationTickBenchmarks` — `SimulationWorld.Tick()` against NOVA's
+  real 6-entity city (mirroring `BuiltInScenarios.CityEntities`/
+  `CityDependencies` exactly), steady-state and mid-cascade.
+- `DependencyGraphBenchmarks` — `FindSinglePointsOfFailure()` and
+  `GetAllDownstream()` against a synthetic worst-case chain topology at
+  12/60/150 nodes, to see the growth curve NOVA's real 6-node graph is
+  too small to expose.
+
+Full numbers and reasoning in the new `docs/PERFORMANCE.md`.
+
+**Key decisions**:
+- **`SimulatedCityEntity` lives in `Atlas.Modules.Simulation.Entities`,
+  not `Atlas.SharedKernel`.** It needs `SimulationEventEnvelopeFactory`,
+  which lives in Modules.Simulation — and the architecture's dependency
+  direction requires SharedKernel to never depend on a Modules.* project.
+  Putting the shared base class in the module that owns the dependency it
+  needs, instead of forcing SharedKernel to reach for it, is what keeps
+  `Atlas.ArchitectureTests` green without bending the rule.
+- **The honest finding was "no fix needed."** `Tick()` measures 340 ns
+  steady-state and ~3.6 µs mid-cascade on the real city — immeasurably
+  small against the tick loop's one-per-real-second cadence.
+  `FindSinglePointsOfFailure()` does show confirmed close-to-O(n³) growth
+  on worst-case topology (41 µs → 1.83 ms → 20.25 ms at 12/60/150 nodes),
+  but NOVA's real graph is 6 nodes — far below even the smallest
+  benchmarked size, and comfortably microseconds. CLAUDE.md is explicit
+  that a fix requires a real, demonstrated problem; here there isn't one,
+  so the result is a documented growth curve (`docs/PERFORMANCE.md`, plus
+  a short pointer comment on the method itself) for a future stage that
+  might grow NOVA's entity roster substantially — not a rewrite invented
+  to solve a problem that doesn't exist yet.
+- **Chain topology, not a bigger version of NOVA's city, for the
+  DependencyGraph benchmark.** A straight chain is the worst case for
+  `IsSinglePointOfFailureFor` — every node genuinely is a SPOF for
+  everything downstream of it, so `FindSinglePointsOfFailure` does the
+  maximum possible number of BFS traversals for a graph of that size.
+  Benchmarking the worst case, not a guessed "realistic" shape, is what
+  makes the growth-curve numbers trustworthy.
+
+**Why**: CLAUDE.md's non-negotiable rule 6 ("diagnose before fixing")
+and the project's standing "do not promise before benchmarking" rule both
+apply directly to performance work — this stage exists to produce real
+numbers, not to find an excuse to rewrite something that was never
+measured as slow.
+
+**Verification**: `dotnet build Atlas.slnx` (0 warnings/errors),
+`dotnet format Atlas.slnx --verify-no-changes` (clean), full unit +
+architecture test suite (199/199, 2/2), live scenario run confirming the
+entity refactor's cascade behavior, and the actual BenchmarkDotNet run
+whose results are recorded in `docs/PERFORMANCE.md`.
+
+**Next**: Stage 14 — Cloud Deployment.
+
 ## Stage 12 — UI Overhaul — 2026-08-21
 
 **What changed**: `Atlas.Web` had never actually been styled — no CSS

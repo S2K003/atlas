@@ -20,7 +20,7 @@ namespace Atlas.Modules.Simulation.Entities;
 /// are a resilience pattern, deliberately not modeled here — that's
 /// Stage 9's territory (Resilience Lab), not invented ad hoc now.
 /// </summary>
-public sealed class Hospital : SimulatedEntity, ICascadeReactive
+public sealed class Hospital : SimulatedCityEntity, ICascadeReactive
 {
     public const string EntityType = "Hospital";
 
@@ -56,11 +56,5 @@ public sealed class Hospital : SimulatedEntity, ICascadeReactive
         var healthyEvent = StateChangedEvent(random, EntityState.Recovering, EntityState.Healthy, now);
 
         return [recoveringEvent, healthyEvent];
-    }
-
-    private EntityStateChangedEvent StateChangedEvent(IDeterministicRandom random, EntityState previousState, EntityState newState, DateTimeOffset now)
-    {
-        var envelope = SimulationEventEnvelopeFactory.CreateRoot(random, now, "entity.state-changed", EntityType);
-        return new EntityStateChangedEvent(envelope, Id, EntityType, Name, previousState, newState, Criticality, Health);
     }
 }

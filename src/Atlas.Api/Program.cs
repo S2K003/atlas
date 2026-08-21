@@ -7,11 +7,14 @@ using Atlas.Modules.Incidents;
 using Atlas.Modules.Incidents.ResilienceLab;
 using Atlas.Modules.Interventions;
 using Atlas.Modules.Scenarios;
+using Atlas.Modules.Scenarios.Infrastructure;
 using Atlas.Modules.Simulation;
 using Atlas.Modules.Simulation.Events;
+using Atlas.Modules.Simulation.Infrastructure;
 using Atlas.SharedKernel;
 using Atlas.SharedKernel.RealTime;
 using MassTransit;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.AI;
 using OpenAI;
 
@@ -30,33 +33,55 @@ builder.Services.AddSimulationModule(builder.Configuration);
 builder.Services.AddScenariosModule(builder.Configuration);
 builder.Services.AddIncidentsModule();
 builder.Services.AddInterventionsModule();
-builder.Services.AddAIModule();
 
-// Stage 10 (AI, ADR-012) — Ollama's OpenAI-compatible endpoint, entirely
-// local: no external API key, no per-token cost, no data leaving this
-// machine, at the cost of a less capable model than a frontier cloud one
-// (mitigated by the eval harness — see docs/adr/0012-local-llm-via-ollama.md's
-// Consequences). Both the endpoint and model name come from configuration
-// (appsettings.Development.json's "Ollama" section), never hardcoded — the
-// ADR is explicit that swapping models is meant to be a config change.
-var ollamaBaseUrl = builder.Configuration["Ollama:BaseUrl"] ?? "http://localhost:11434/v1";
-var ollamaModel = builder.Configuration["Ollama:Model"] ?? "qwen3:8b";
+// Stage 10 (AI, ADR-012) picked Ollama's local OpenAI-compatible endpoint
+// as the concrete provider for local dev: no external API key, no
+// per-token cost, no data leaving this machine (mitigated tradeoff: a
+// less capable model than a frontier cloud one — see
+// docs/adr/0012-local-llm-via-ollama.md's Consequences).
+//
+// Stage 14 (docs/adr/0013-hosted-ai-configuration.md) generalizes the
+// *configuration* one level further: "Ai:BaseUrl" is deliberately blank
+// by default (present only in appsettings.Development.json, never in
+// appsettings.json or committed anywhere for a hosted environment) —
+// CLAUDE.md's "assume AI will not be used in the hosted version". If
+// it's blank, no IChatClient is registered at all, and AddAIModule's
+// aiEnabled:false path takes over so /api/ai/ask fails with a clear
+// message instead of an opaque DI error or a hung request against an
+// unreachable localhost. Filling in "Ai:BaseUrl" (plus "Ai:Model" and,
+// for a real cloud provider, "Ai:ApiKey") later — Ollama's, or any other
+// OpenAI-compatible chat completions endpoint — is a configuration
+// change only, exactly as ADR-012 originally promised: nothing above the
+// IChatClient boundary changes.
+var aiBaseUrl = builder.Configuration["Ai:BaseUrl"];
+var aiEnabled = !string.IsNullOrWhiteSpace(aiBaseUrl);
 
-var ollamaChatClient = new OpenAIClient(
-        new ApiKeyCredential("ollama"), // Ollama ignores the key's value, but the SDK requires a non-empty one — this is not a secret.
-        new OpenAIClientOptions { Endpoint = new Uri(ollamaBaseUrl) })
-    .GetChatClient(ollamaModel)
-    .AsIChatClient();
+if (aiEnabled)
+{
+    var aiModel = builder.Configuration["Ai:Model"] ?? "qwen3:8b";
+    // Ollama ignores the key's value but the SDK requires a non-empty
+    // one; a real cloud provider needs its actual key here instead —
+    // "Ai:ApiKey" is the slot for it (docs/adr/0013-hosted-ai-configuration.md).
+    var aiApiKey = builder.Configuration["Ai:ApiKey"] ?? "unused-local-placeholder";
 
-builder.Services
-    .AddChatClient(ollamaChatClient)
-    // Lets the model actually call IncidentCommanderTools' methods when it
-    // asks to — without this middleware, tool_calls would come back in the
-    // response for Atlas.Api to (not) do anything with.
-    .UseFunctionInvocation()
-    // docs/ARCHITECTURE.md §12 — AI calls get traced like every other
-    // cross-cutting concern (Atlas.ServiceDefaults' "Atlas.AI" source).
-    .UseOpenTelemetry(sourceName: "Atlas.AI");
+    var chatClient = new OpenAIClient(
+            new ApiKeyCredential(aiApiKey),
+            new OpenAIClientOptions { Endpoint = new Uri(aiBaseUrl!) })
+        .GetChatClient(aiModel)
+        .AsIChatClient();
+
+    builder.Services
+        .AddChatClient(chatClient)
+        // Lets the model actually call IncidentCommanderTools' methods
+        // when it asks to — without this middleware, tool_calls would
+        // come back in the response for Atlas.Api to (not) do anything with.
+        .UseFunctionInvocation()
+        // docs/ARCHITECTURE.md §12 — AI calls get traced like every other
+        // cross-cutting concern (Atlas.ServiceDefaults' "Atlas.AI" source).
+        .UseOpenTelemetry(sourceName: "Atlas.AI");
+}
+
+builder.Services.AddAIModule(aiEnabled);
 
 // ADR-011 (interim): the tick loop runs here, in the same process as the
 // SignalR hub, since there's no broker yet to carry events between
@@ -128,6 +153,29 @@ builder.Services.AddMassTransit(x =>
 });
 
 var app = builder.Build();
+
+// Stage 14 (docs/CHANGELOG.md) — a hosted container has no shell to run
+// README's local-dev `dotnet ef database update` commands by hand, so
+// migrations for both modules' schemas apply automatically at startup
+// instead. Best-effort, not fatal: a dev machine with no Postgres running
+// yet (the common case for most of this project's history — README's
+// manual-migration instructions still work too, unchanged) must still
+// start up exactly as before, just with an unhealthy /health, not a
+// crashed process — the same "fail closed, don't crash" philosophy
+// Stage 1's health check already established.
+using (var scope = app.Services.CreateScope())
+{
+    var migrationLogger = scope.ServiceProvider.GetRequiredService<ILogger<Program>>();
+    try
+    {
+        await scope.ServiceProvider.GetRequiredService<SimulationDbContext>().Database.MigrateAsync();
+        await scope.ServiceProvider.GetRequiredService<ScenariosDbContext>().Database.MigrateAsync();
+    }
+    catch (Exception ex)
+    {
+        migrationLogger.LogWarning(ex, "Could not apply database migrations at startup — the database may be unreachable yet. /health will report this until it is; migrations will be retried on the next restart.");
+    }
+}
 
 // Configure the HTTP request pipeline.
 app.UseHttpsRedirection();

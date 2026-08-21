@@ -15,7 +15,7 @@ namespace Atlas.Modules.Simulation.Entities;
 /// Road/vehicle entities that a signal's failure would meaningfully
 /// affect aren't modeled yet).
 /// </summary>
-public sealed class TrafficSignal : SimulatedEntity, ICascadeReactive, IFailable
+public sealed class TrafficSignal : SimulatedCityEntity, ICascadeReactive, IFailable
 {
     public const string EntityType = "TrafficSignal";
 
@@ -85,11 +85,5 @@ public sealed class TrafficSignal : SimulatedEntity, ICascadeReactive, IFailable
         var healthyEvent = StateChangedEvent(random, EntityState.Recovering, EntityState.Healthy, now);
 
         return [recoveringEvent, healthyEvent];
-    }
-
-    private EntityStateChangedEvent StateChangedEvent(IDeterministicRandom random, EntityState previousState, EntityState newState, DateTimeOffset now)
-    {
-        var envelope = SimulationEventEnvelopeFactory.CreateRoot(random, now, "entity.state-changed", EntityType);
-        return new EntityStateChangedEvent(envelope, Id, EntityType, Name, previousState, newState, Criticality, Health);
     }
 }

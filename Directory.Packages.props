@@ -13,6 +13,7 @@
     <PackageVersion Include="Aspire.Hosting.AppHost" Version="13.5.0" />
     <PackageVersion Include="Aspire.Hosting.PostgreSQL" Version="13.5.0" />
     <PackageVersion Include="Aspire.Hosting.RabbitMQ" Version="13.5.1" />
+    <PackageVersion Include="BenchmarkDotNet" Version="0.15.8" />
     <PackageVersion Include="coverlet.collector" Version="6.0.4" />
     <!-- Pinned to the last 8.x release, deliberately not "latest": v9
          introduced a commercial license requirement (SetLicense/
@@ -65,9 +66,8 @@
       Aspire.Hosting.AppHost, Aspire.Hosting.PostgreSQL, Aspire.Hosting.Redis,
       OpenTelemetry.Extensions.Hosting, OpenTelemetry.Exporter.OpenTelemetryProtocol
 
-    Testing (Atlas.ArchitectureTests, Atlas.PerformanceTests, Atlas.IntegrationTests,
-      Atlas.EndToEndTests):
-      NetArchTest.Rules, BenchmarkDotNet, Testcontainers, Testcontainers.PostgreSql,
+    Testing (Atlas.ArchitectureTests, Atlas.IntegrationTests, Atlas.EndToEndTests):
+      NetArchTest.Rules, Testcontainers, Testcontainers.PostgreSql,
       Testcontainers.Redis, Testcontainers.RabbitMq, bunit, Microsoft.Playwright
   -->
 </Project>

@@ -246,24 +246,74 @@ this stage closed**:
    brand mark) — the literal thing "power grid + hospital + comms hub
    dependency monitoring" is modeling, not a SaaS product.
 
-## STAGE 13 — Performance & Code Quality Pass
-- [ ] Not yet started — benchmark-driven, per CLAUDE.md's "do not promise
-      before benchmarking" rule; scope to be defined against real
-      BenchmarkDotNet numbers, not assumed hot paths.
+## STAGE 13 — Performance & Code Quality Pass — done
+- [x] **Code quality**: extracted `SimulatedCityEntity` (abstract base,
+      `Atlas.Modules.Simulation.Entities`) to eliminate 6x duplicated
+      `StateChangedEvent` helper methods across PowerPlant, PowerGrid,
+      Hospital, CommsHub, TrafficSignal, PaymentGateway. Placed in
+      Modules.Simulation, not Atlas.SharedKernel, because it needs
+      `SimulationEventEnvelopeFactory` and SharedKernel must never depend
+      on a Modules.* project. Verified behavior-preserving: 199/199 unit
+      tests, 2/2 architecture tests, plus a live run of the Power Grid
+      Failure scenario confirming all 6 entities still cascade correctly
+      through the shared code path.
+- [x] **Performance**: new `Atlas.PerformanceTests` project wired up with
+      BenchmarkDotNet 0.15.8. Benchmarked `SimulationWorld.Tick()`
+      against NOVA's real 6-entity city (steady state and mid-cascade)
+      and `DependencyGraph.FindSinglePointsOfFailure()`/`GetAllDownstream()`
+      against synthetic chain topologies (12/60/150 nodes) to see growth
+      the real 6-node graph is too small to expose. Full methodology and
+      results in `docs/PERFORMANCE.md`.
+- [x] **Finding, honestly reported**: no fix was needed. `Tick()` costs
+      340 ns steady-state / ~3.6 µs mid-cascade on the real city — utterly
+      negligible against the tick loop's 1-second period.
+      `FindSinglePointsOfFailure()` does confirm close-to-O(n³) growth on
+      worst-case topology (20 ms at 150 nodes), but at NOVA's real
+      6-entity size that's microseconds — CLAUDE.md's "no fix without a
+      demonstrated problem" rule means this stays as a documented growth
+      curve (`docs/PERFORMANCE.md`, plus a doc-comment pointer on
+      `DependencyGraph.FindSinglePointsOfFailure`), not a rewrite.
 
-## STAGE 14 — Cloud Deployment
-- [ ] Not yet started. Plan: make the AI Incident Commander's `IChatClient`
-      registration conditional — unconfigured (no `Ollama:BaseUrl`) by
-      default in a hosted/cloud environment, `/ai` degrades gracefully
-      rather than requiring Ollama to be reachable, and the same
-      configuration slot accepts a real cloud LLM API endpoint later
-      without a code change (the module boundary is already provider-
-      agnostic — ADR-012). Containerize Atlas.Api/Atlas.Web, deploy to a
-      real host that supports a long-running process + WebSockets + a
-      managed Postgres (Fly.io/Railway/Render/Azure Container Apps —
-      final choice TBD), get a shareable URL. A lighter, earlier version
-      of what Stage 19 (Cloud Production, below) eventually hardens —
-      not a replacement for it.
+## STAGE 14 — Cloud Deployment — in progress
+- [x] **AI made conditional** (ADR-013): `Ai:BaseUrl` (renamed from
+      `Ollama:BaseUrl`) is blank by default outside local dev. When
+      blank, `Atlas.Api` registers no `IChatClient` at all, and
+      `AIModule.AddAIModule(aiEnabled: false)` wires in a new
+      `AIUnavailableIncidentCommanderService` — `/api/ai/ask` returns a
+      clear 503 instead of an opaque DI error or a hung request, and a
+      new `GET /api/ai/status` lets `Atlas.Web`'s `/ai` page show "AI
+      isn't enabled here" up front. The same config slot accepts Ollama
+      reachable elsewhere, or a real cloud LLM's OpenAI-compatible
+      endpoint, later — a config-only change, no code change.
+- [x] **Containerized**: real multi-stage Dockerfiles for both
+      `Atlas.Api` and `Atlas.Web` (`src/Atlas.Api/Dockerfile`,
+      `src/Atlas.Web/Dockerfile`) — build context is the repo root
+      (Central Package Management), runs as the non-root `$APP_UID`
+      user, listens on 8080. Two fixes this surfaced, both real gaps
+      only visible once something actually ran outside this dev machine:
+      EF Core migrations now apply automatically at Atlas.Api startup
+      (best-effort, non-fatal — a container has no shell for README's
+      manual `dotnet ef database update`), and `/alive` (bare liveness,
+      no dependency detail) is now mapped in every environment, not just
+      Development — `/health` (full dependency detail, a real
+      information leak on an unauthenticated production endpoint) stays
+      Development-only, unchanged. Verified live end-to-end:
+      `docker-compose.full.yml` runs the entire stack (Postgres,
+      RabbitMQ, both apps) as containers built from the real
+      Dockerfiles — confirmed `/alive` 200, `/health` 404 outside
+      Development, `/api/ai/status` correctly `{"enabled":false}`, and
+      Atlas.Web's home page rendering the live city through the
+      containerized Atlas.Api. Full guide: `docs/DEPLOYMENT.md`.
+- [ ] Deploy to a real host that supports a long-running process +
+      WebSockets + a managed Postgres. `docs/DEPLOYMENT.md` recommends a
+      genuinely-free stack verified live via web search this stage
+      (Railway and Fly.io both dropped their free tiers since this
+      project started, so neither is recommended despite being the
+      "obvious" names): Neon (Postgres, free forever) + CloudAMQP
+      (RabbitMQ, optional, free forever) + Render (both apps, free web
+      services, native Dockerfile/monorepo support). Get a shareable
+      URL. A lighter, earlier version of what Stage 19 (Cloud
+      Production, below) eventually hardens — not a replacement for it.
 
 ## STAGE 15 — Objectives, Search & Comparison *(originally Stage 11)*
 - [ ] Objectives/constraints model

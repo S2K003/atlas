@@ -565,6 +565,7 @@ The first 10 ADRs required by `ROADMAP.md` Stage -1 live in
 - [ADR-010: State Branching for What-If Analysis](adr/0010-state-branching-for-what-if-analysis.md)
 - [ADR-011: Interim Tick-Loop Hosting](adr/0011-interim-tick-loop-hosting.md)
 - [ADR-012: Local LLM via Ollama, Not a Cloud Provider](adr/0012-local-llm-via-ollama.md)
+- [ADR-013: AI Is Optional and Blank by Default in a Hosted Deployment](adr/0013-hosted-ai-configuration.md)
 
 Any future decision that reverses or materially changes one of these
 gets a new, higher-numbered ADR that supersedes it — history here is

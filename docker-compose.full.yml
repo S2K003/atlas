@@ -1,0 +1,87 @@
+# Stage 14 (docs/DEPLOYMENT.md) — runs the ENTIRE stack (Postgres,
+# RabbitMQ, Atlas.Api, Atlas.Web) as containers, built from the real
+# Dockerfiles that a cloud host would also build from. This is deliberately
+# a separate file from docker-compose.yml, not a replacement for it:
+# docker-compose.yml stays exactly what it's always been — dev
+# infrastructure only, for the normal `dotnet run` local-dev loop — so
+# nothing about that established workflow changes. This file exists for
+# two different purposes instead: proving the images actually work
+# end-to-end before pushing them to a real host, and giving anyone who'd
+# rather run the whole thing as containers a one-command way to do it.
+#
+# Usage: docker compose -f docker-compose.full.yml up --build
+# Atlas.Web: http://localhost:5042  Atlas.Api: http://localhost:5004
+#
+# AI is deliberately left unconfigured here (ADR-013) — Ollama isn't
+# something this compose file runs, matching the "off by default"
+# behavior a real hosted deployment starts from. Set AI_BASE_URL (see
+# below) to a reachable OpenAI-compatible endpoint to turn it on.
+
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: atlas
+      POSTGRES_PASSWORD: atlas_dev
+      POSTGRES_DB: atlas
+    volumes:
+      - atlas-postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U atlas"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  rabbitmq:
+    image: rabbitmq:4-management
+    environment:
+      RABBITMQ_DEFAULT_USER: atlas
+      RABBITMQ_DEFAULT_PASS: atlas_dev
+    volumes:
+      - atlas-rabbitmq-data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  atlas-api:
+    build:
+      context: .
+      dockerfile: src/Atlas.Api/Dockerfile
+    ports:
+      - "5004:8080"
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ConnectionStrings__Postgres: Host=postgres;Port=5432;Database=atlas;Username=atlas;Password=atlas_dev
+      ConnectionStrings__RabbitMq: amqp://atlas:atlas_dev@rabbitmq:5672
+      # Blank by default (ADR-013) — set to a reachable OpenAI-compatible
+      # endpoint (e.g. "http://host.docker.internal:11434/v1" for a local
+      # Ollama running on the host machine) to enable /ai in this compose
+      # stack too. ${AI_BASE_URL:-} keeps this service's own environment
+      # variable unset (not the literal empty-then-set-string) when the
+      # shell variable is unset, so appsettings' own default handling
+      # still applies unchanged.
+      Ai__BaseUrl: ${AI_BASE_URL:-}
+      Ai__Model: ${AI_MODEL:-qwen3:8b}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
+  atlas-web:
+    build:
+      context: .
+      dockerfile: src/Atlas.Web/Dockerfile
+    ports:
+      - "5042:8080"
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      AtlasApi__BaseUrl: http://atlas-api:8080
+    depends_on:
+      - atlas-api
+
+volumes:
+  atlas-postgres-data:
+  atlas-rabbitmq-data:

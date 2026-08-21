@@ -12,21 +12,39 @@
 
 <p>
     Ask a question about what's happening — the AI (ADR-012: a local
-    Ollama model, not a cloud API) calls the same tools a human would use
-    (inspect entities, check the dependency graph, run what-ifs) before
-    answering, and its answer is structured, not free text. It can
-    <strong>propose</strong> an intervention below, but only a human
-    approving it here makes anything actually happen (ADR-007).
+    Ollama model by default, or any OpenAI-compatible endpoint per
+    ADR-013) calls the same tools a human would use (inspect entities,
+    check the dependency graph, run what-ifs) before answering, and its
+    answer is structured, not free text. It can <strong>propose</strong>
+    an intervention below, but only a human approving it here makes
+    anything actually happen (ADR-007).
 </p>
 
-<h2>Ask</h2>
-<div class="replay-controls">
-    <input type="text" @bind="_question" @bind:event="oninput" placeholder="e.g. What's the status of the power grid?" style="width:32rem" />
-    <button @onclick="AskAsync" disabled="@(_isAsking || string.IsNullOrWhiteSpace(_question))">@(_isAsking ? "Thinking..." : "Ask")</button>
-</div>
-@if (_askError is not null)
+@if (_aiEnabled == false)
 {
-    <p><em>@_askError</em></p>
+    <div class="card">
+        <p>
+            <strong>AI Incident Commander is not enabled in this
+            deployment.</strong> No <code>Ai:BaseUrl</code> is configured
+            on Atlas.Api (docs/adr/0013-hosted-ai-configuration.md) — the
+            expected default for a hosted environment. Point
+            <code>Ai:BaseUrl</code> (and optionally <code>Ai:Model</code>/
+            <code>Ai:ApiKey</code>) at a local Ollama instance or any
+            OpenAI-compatible chat completions endpoint to enable it.
+        </p>
+    </div>
+}
+else
+{
+    <h2>Ask</h2>
+    <div class="replay-controls">
+        <input type="text" @bind="_question" @bind:event="oninput" placeholder="e.g. What's the status of the power grid?" style="width:32rem" disabled="@(_aiEnabled != true)" />
+        <button @onclick="AskAsync" disabled="@(_isAsking || _aiEnabled != true || string.IsNullOrWhiteSpace(_question))">@(_isAsking ? "Thinking..." : "Ask")</button>
+    </div>
+    @if (_askError is not null)
+    {
+        <p><em>@_askError</em></p>
+    }
 }
 
 @if (_analysis is not null)
@@ -102,6 +120,9 @@ else
     private string? _askError;
     private IncidentAnalysisDto? _analysis;
 
+    /// <summary>null while the initial GET /api/ai/status hasn't resolved yet (or failed) — treated the same as "unknown, don't claim either way" rather than defaulting to true or false.</summary>
+    private bool? _aiEnabled;
+
     private string _reviewedBy = "Operator";
     private List<InterventionDto> _interventions = [];
     private string? _interventionsError;
@@ -109,9 +130,27 @@ else
 
     protected override async Task OnInitializedAsync()
     {
+        await RefreshAIStatusAsync();
         await RefreshInterventionsAsync();
         _pollCts = new CancellationTokenSource();
         _ = PollInterventionsLoopAsync(_pollCts.Token);
+    }
+
+    private async Task RefreshAIStatusAsync()
+    {
+        try
+        {
+            var client = HttpClientFactory.CreateClient("AtlasApi");
+            var status = await client.GetFromJsonAsync<AIStatusDto>("/api/ai/status");
+            _aiEnabled = status?.Enabled ?? false;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TimeoutException or OperationCanceledException)
+        {
+            // Couldn't even reach Atlas.Api — leave _aiEnabled null rather
+            // than guessing; the Interventions section below still works
+            // independently and shows its own "failed to reach" message.
+            Logger.LogWarning(ex, "Failed to load /api/ai/status");
+        }
     }
 
     private async Task PollInterventionsLoopAsync(CancellationToken cancellationToken)
@@ -222,6 +261,8 @@ else
     // Local mirrors of Atlas.Api's AIApi/InterventionsApi records — same
     // reasoning as every other page's DTOs (WhatIf.razor's doc comment):
     // Atlas.Web has no project reference to Atlas.Api or any backend module.
+    private sealed record AIStatusDto(bool Enabled);
+
     private sealed record AskRequestDto(string Question);
 
     private sealed record IncidentAnalysisDto(

@@ -1,0 +1,14 @@
+# Keeps build context small and rebuilds cache-friendly — none of this
+# is needed inside the image, and re-including bin/obj would fight the
+# multi-stage build's own restore/publish output.
+**/bin/
+**/obj/
+**/.vs/
+**/.vscode/
+**/*.user
+.git/
+.claude/
+docs/
+tests/
+**/BenchmarkDotNet.Artifacts/
+*.md

@@ -41,7 +41,13 @@ deliberately not the generic dark-mode/blue-accent/rounded-card look),
 a shared nav shell, and a live isometric SVG city map (color-coded by
 real-time entity status) reused across the dashboard, replay, and
 what-if pages (Stages 4 and 5 are backend-only by explicit choice — see
-`docs/CHANGELOG.md`'s Stage 4 entry for why). See
+`docs/CHANGELOG.md`'s Stage 4 entry for why) — a performance/code-quality
+pass (Stage 13): BenchmarkDotNet numbers for the tick loop and dependency
+graph (`docs/PERFORMANCE.md` — no bottleneck found at NOVA's real scale)
+and a shared entity base class removing 6x duplicated code — and cloud
+deployment (Stage 14, in progress): AI is off by default and blank-but-
+fillable outside local dev (ADR-013), and both Atlas.Api and Atlas.Web
+are containerized and deployable (`docs/DEPLOYMENT.md`). See
 [`ROADMAP.md`](ROADMAP.md) for the stage-by-stage plan and
 [`docs/CHANGELOG.md`](docs/CHANGELOG.md) for what's landed so far.
 
@@ -66,8 +72,10 @@ what-if pages (Stages 4 and 5 are backend-only by explicit choice — see
   ollama serve   # if it isn't already running as a background service
   ```
   Confirmed live on a 6GB-VRAM GPU (RTX 3050); a smaller/larger model
-  works too — see `Ollama:Model` in `appsettings.Development.json`
-  (model choice is configuration, not code).
+  works too — see `Ai:Model` in `appsettings.Development.json` (model
+  choice is configuration, not code). Blank by default outside local
+  dev — a hosted deployment runs with AI disabled unless `Ai:BaseUrl` is
+  explicitly configured (ADR-013).
 
 ## Getting started
 
@@ -400,6 +408,18 @@ Running `Atlas.Api`/`Atlas.Web` directly with `dotnet run` (outside
 Aspire) still works exactly as before — `Atlas.ServiceDefaults` only
 exports OpenTelemetry data when `OTEL_EXPORTER_OTLP_ENDPOINT` is set,
 which Aspire sets automatically and a bare `dotnet run` doesn't.
+
+## Deployment (Stage 14)
+
+Both `Atlas.Api` and `Atlas.Web` have real Dockerfiles and are deployable
+to any host that runs an arbitrary Docker image. See
+[`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) for the full guide — building
+the images, verifying the whole stack locally with
+`docker-compose.full.yml` before trusting it anywhere else, the complete
+environment variable reference, and a concrete, currently-free hosting
+path (Neon + CloudAMQP + Render) to a live URL. AI is off by default in
+any environment outside local dev (ADR-013) —
+`docs/adr/0013-hosted-ai-configuration.md`.
 
 ## Repository structure
 

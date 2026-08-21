@@ -10,7 +10,7 @@ namespace Atlas.Modules.Simulation.Entities;
 /// into the dependency graph (docs/ARCHITECTURE.md §9's tick algorithm
 /// step 3) alongside PowerGrid and Hospital.
 /// </summary>
-public sealed class PowerPlant : SimulatedEntity, ISimulationTickable, IFailable
+public sealed class PowerPlant : SimulatedCityEntity, ISimulationTickable, IFailable
 {
     public const string EntityType = "PowerPlant";
 
@@ -115,12 +115,5 @@ public sealed class PowerPlant : SimulatedEntity, ISimulationTickable, IFailable
             new PowerRestoredEvent(restoredEnvelope, Id),
             StateChangedEvent(random, previousState, EntityState.Healthy, now),
         ];
-    }
-
-    /// <summary>Every state-changing method also emits the generic <see cref="EntityStateChangedEvent"/> — the signal ADR-002-style downstream consumers (cascading dependents, Modules.Incidents) react to, without needing PowerPlant-specific event types.</summary>
-    private EntityStateChangedEvent StateChangedEvent(IDeterministicRandom random, EntityState previousState, EntityState newState, DateTimeOffset now)
-    {
-        var envelope = SimulationEventEnvelopeFactory.CreateRoot(random, now, "entity.state-changed", EntityType);
-        return new EntityStateChangedEvent(envelope, Id, EntityType, Name, previousState, newState, Criticality, Health);
     }
 }

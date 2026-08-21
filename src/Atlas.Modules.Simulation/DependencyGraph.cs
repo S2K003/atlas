@@ -67,7 +67,16 @@ public sealed class DependencyGraph
         return true;
     }
 
-    /// <summary>Every entity that's a single point of failure for at least one other entity in the graph — docs/ARCHITECTURE.md §5's "critical-node/SPOF identification".</summary>
+    /// <summary>
+    /// Every entity that's a single point of failure for at least one
+    /// other entity in the graph — docs/ARCHITECTURE.md §5's
+    /// "critical-node/SPOF identification". Benchmarked (Stage 13,
+    /// docs/PERFORMANCE.md) at close to O(n³) on a worst-case chain
+    /// topology — irrelevant at NOVA's real 6-entity size (microseconds)
+    /// but worth knowing if a future stage grows the entity roster
+    /// substantially; deliberately not rewritten now (CLAUDE.md: no fix
+    /// without a demonstrated problem).
+    /// </summary>
     public IReadOnlyList<Guid> FindSinglePointsOfFailure()
     {
         var allNodes = _edges.SelectMany(edge => (Guid[])[edge.DependsOn, edge.Dependent]).Distinct();

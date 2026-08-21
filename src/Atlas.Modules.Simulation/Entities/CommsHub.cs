@@ -15,7 +15,7 @@ namespace Atlas.Modules.Simulation.Entities;
 /// this, alongside their PowerGrid dependency), not just a relabeled
 /// power outage.
 /// </summary>
-public sealed class CommsHub : SimulatedEntity, ICascadeReactive, IFailable
+public sealed class CommsHub : SimulatedCityEntity, ICascadeReactive, IFailable
 {
     public const string EntityType = "CommsHub";
 
@@ -96,11 +96,5 @@ public sealed class CommsHub : SimulatedEntity, ICascadeReactive, IFailable
         TransitionTo(EntityState.Healthy, now);
         SetHealth(1.0, now);
         return [StateChangedEvent(random, previousState, EntityState.Healthy, now)];
-    }
-
-    private EntityStateChangedEvent StateChangedEvent(IDeterministicRandom random, EntityState previousState, EntityState newState, DateTimeOffset now)
-    {
-        var envelope = SimulationEventEnvelopeFactory.CreateRoot(random, now, "entity.state-changed", EntityType);
-        return new EntityStateChangedEvent(envelope, Id, EntityType, Name, previousState, newState, Criticality, Health);
     }
 }

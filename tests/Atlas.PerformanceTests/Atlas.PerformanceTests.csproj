@@ -3,10 +3,23 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\Atlas.SharedKernel\Atlas.SharedKernel.csproj" />
     <ProjectReference Include="..\..\src\Atlas.Modules.Simulation\Atlas.Modules.Simulation.csproj" />
+    <!-- Only for Scenario/ScheduledEvent, to script the plant-failure
+         benchmark the same way a real scenario would (a scheduled Fail),
+         not because the benchmark needs the scenario catalog itself. -->
+    <ProjectReference Include="..\..\src\Atlas.Modules.Scenarios\Atlas.Modules.Scenarios.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="BenchmarkDotNet" />
   </ItemGroup>
 
   <PropertyGroup>
     <OutputType>Exe</OutputType>
+    <!-- BenchmarkDotNet builds and runs an isolated Release copy of this
+         project per benchmark job — it refuses to run a Debug build at
+         all (throws on startup) because Debug's JIT/inlining behavior
+         makes the numbers meaningless. -->
+    <Configuration Condition="'$(Configuration)' == ''">Release</Configuration>
   </PropertyGroup>
 
 </Project>

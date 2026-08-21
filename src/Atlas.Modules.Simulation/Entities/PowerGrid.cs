@@ -9,7 +9,7 @@ namespace Atlas.Modules.Simulation.Entities;
 /// purely reacting to its power source, not simulating load/overload,
 /// which needs demand modeling that doesn't exist yet.
 /// </summary>
-public sealed class PowerGrid : SimulatedEntity, ICascadeReactive
+public sealed class PowerGrid : SimulatedCityEntity, ICascadeReactive
 {
     public const string EntityType = "PowerGrid";
 
@@ -68,11 +68,5 @@ public sealed class PowerGrid : SimulatedEntity, ICascadeReactive
         var healthyEvent = StateChangedEvent(random, EntityState.Recovering, EntityState.Healthy, now);
 
         return [recoveringEvent, healthyEvent];
-    }
-
-    private EntityStateChangedEvent StateChangedEvent(IDeterministicRandom random, EntityState previousState, EntityState newState, DateTimeOffset now)
-    {
-        var envelope = SimulationEventEnvelopeFactory.CreateRoot(random, now, "entity.state-changed", EntityType);
-        return new EntityStateChangedEvent(envelope, Id, EntityType, Name, previousState, newState, Criticality, Health);
     }
 }
